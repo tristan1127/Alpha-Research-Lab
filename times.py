@@ -1,4 +1,3 @@
-import tushare as ts
 import pandas as pd
 import numpy as np
 import torch
@@ -10,7 +9,8 @@ import math
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 
-TS_TOKEN = '20af39742f461b1edc79ff0aec09c8940265babe0c6733e7bf358078'
+from utils.data_credentials import require_tushare_token
+
 INDEX_CODE = '511260.SH'
 START_DATE = '20150101' # 训练数据开始
 END_DATE = '20240101' # 训练数据结束
@@ -101,24 +101,32 @@ class AlphaGPT(nn.Module):
         return self.head_actor(last), self.head_critic(last)
 
 class DataEngine:
-    def __init__(self):
-        self.pro = ts.pro_api(TS_TOKEN)
     def load(self):
         if os.path.exists(DATA_CACHE_PATH):
             df = pd.read_parquet(DATA_CACHE_PATH)
         else:
+            token = require_tushare_token()
+            import tushare as ts
+
+            try:
+                pro = ts.pro_api(token)
+            except Exception:
+                raise RuntimeError("Tushare 初始化失败，请检查配置") from None
             print(f"🌐 Fetching {INDEX_CODE}...")
             # 注意：Tushare 的 pro.fund_daily 用于 ETF (如 159934.SZ)
             # 而 pro.index_daily 用于指数 (如 000300.SH)
             if INDEX_CODE.endswith(".SZ") or INDEX_CODE.endswith(".SH"):
                 # 自动判断是基金还是指数
                 try:
-                    df = self.pro.fund_daily(ts_code=INDEX_CODE, start_date=START_DATE, end_date=TEST_END_DATE)
+                    df = pro.fund_daily(ts_code=INDEX_CODE, start_date=START_DATE, end_date=TEST_END_DATE)
                 except Exception:
-                    df = self.pro.index_daily(ts_code=INDEX_CODE, start_date=START_DATE, end_date=TEST_END_DATE)
+                    try:
+                        df = pro.index_daily(ts_code=INDEX_CODE, start_date=START_DATE, end_date=TEST_END_DATE)
+                    except Exception:
+                        raise RuntimeError("Tushare 行情请求失败，请检查配置或网络") from None
 
             if df is None or df.empty:
-                raise ValueError("未获取到数据，请检查Token或代码是否正确")
+                raise ValueError("未获取到数据，请检查配置或代码是否正确")
 
             df = df.sort_values('trade_date').reset_index(drop=True)
             df.to_parquet(DATA_CACHE_PATH)

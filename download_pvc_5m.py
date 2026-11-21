@@ -3,24 +3,13 @@
 使用 tqsdk 拉取 PVC主连(KQ.m@DCE.v) 的 5 分钟 K 线，
 保存为项目兼容的 Parquet 格式（time/open/high/low/close/tick_volume）。
 """
-import json
 import sys
 from pathlib import Path
 
-# 读取 tqsdk 凭证（优先 web_settings.json，未配置则用默认账号）
-settings_path = Path(__file__).parent / "web_settings.json"
-try:
-    settings = json.loads(settings_path.read_text(encoding="utf-8"))
-    user = str(settings.get("tqsdk_user", "")).strip()
-    pwd = str(settings.get("tqsdk_password", "")).strip()
-except Exception:
-    user, pwd = "", ""
+from utils.data_credentials import require_tqsdk_credentials
 
-# 内置默认账号
-if not user or not pwd:
-    user, pwd = "七斗居士", "ghhkphs8"
+user, pwd = require_tqsdk_credentials()
 
-print(f"tqsdk 账号: {user}")
 print("正在连接天勤量化...")
 
 from tqsdk import TqApi, TqAuth, TqSim
@@ -41,6 +30,8 @@ try:
         TQSDK_SYMBOL, DURATION, data_length=DATA_LENGTH, adj_type="F"
     )
     print(f"拉取到 {len(df)} 根 K 线")
+except Exception:
+    raise SystemExit("tqsdk 请求失败，请检查配置或网络") from None
 finally:
     if api is not None:
         try:

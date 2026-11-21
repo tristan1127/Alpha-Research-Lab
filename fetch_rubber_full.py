@@ -4,20 +4,16 @@
 覆盖周期: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 1d, 1w
 保存路径: D:\\国内期货K线数据\\橡胶主连_{TF}.parquet
 """
-import json
 import time
 from pathlib import Path
 
 import pandas as pd
 from datetime import timezone, timedelta
-from tqsdk import TqApi, TqAuth, TqSim
 
-# ── 配置 ──
-settings = json.loads(Path(r"D:\cl\AlphaMaster\web_settings.json").read_text(encoding="utf-8"))
-user = settings.get("tqsdk_user", "")
-pwd = settings.get("tqsdk_password", "")
-if not user or not pwd:
-    user, pwd = "七斗居士", "ghhkphs8"
+from utils.data_credentials import require_tqsdk_credentials
+
+user, pwd = require_tqsdk_credentials()
+from tqsdk import TqApi, TqAuth, TqSim
 
 TQSDK_SYMBOL = "KQ.m@SHFE.ru"  # 橡胶主连
 DATA_LENGTH = 10000  # tqsdk 上限
@@ -38,7 +34,6 @@ TIMEFRAMES = [
     (604800,  "W1",  "周线"),
 ]
 
-print(f"tqsdk 账号: {user}")
 print(f"品种: 橡胶主连 ({TQSDK_SYMBOL})")
 print(f"数据长度上限: {DATA_LENGTH}")
 print("=" * 80)
@@ -51,8 +46,8 @@ for dur, tf_name, tf_label in TIMEFRAMES:
         api = TqApi(TqSim(), auth=TqAuth(user, pwd), disable_print=True)
         df = api.get_kline_serial(TQSDK_SYMBOL, dur, data_length=DATA_LENGTH, adj_type="F")
         print(f"  拉取到 {len(df)} 根 K 线")
-    except Exception as exc:
-        print(f"  [ERROR] {exc}")
+    except Exception:
+        print("  [ERROR] tqsdk 请求失败")
     finally:
         if api is not None:
             try: api.close()

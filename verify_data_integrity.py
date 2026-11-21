@@ -4,23 +4,20 @@
 维度1: 重新拉取 6 个抽样品种的 D1+M15，和已保存文件做逐 bar 对比
 维度2: 对全部 600 个文件做深度一致性检查（时间连续性、价格合理性、成交量合理性）
 """
-import json
 import time
 from pathlib import Path
 
 import pandas as pd
 import numpy as np
 from datetime import timezone, timedelta
-from tqsdk import TqApi, TqAuth, TqSim
+
+from utils.data_credentials import require_tqsdk_credentials
 
 BJ_TZ = timezone(timedelta(hours=8))
 DATA_DIR = Path(r"D:\国内期货K线数据")
 
-settings = json.loads(Path(r"D:\cl\AlphaMaster\web_settings.json").read_text(encoding="utf-8"))
-user = settings.get("tqsdk_user", "")
-pwd = settings.get("tqsdk_password", "")
-if not user or not pwd:
-    user, pwd = "七斗居士", "ghhkphs8"
+user, pwd = require_tqsdk_credentials()
+from tqsdk import TqApi, TqAuth, TqSim
 
 # ── 维度1: 抽样重新拉取对比 ──
 SAMPLE_SYMBOLS = [
@@ -42,6 +39,8 @@ def fetch_kline(tqsdk_sym, dur, length=10000):
     try:
         api = TqApi(TqSim(), auth=TqAuth(user, pwd), disable_print=True)
         df = api.get_kline_serial(tqsdk_sym, dur, data_length=length, adj_type="F")
+    except Exception:
+        raise SystemExit("tqsdk 请求失败，请检查配置或网络") from None
     finally:
         if api:
             try: api.close()

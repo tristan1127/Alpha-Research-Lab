@@ -4,21 +4,17 @@
 tqsdk data_length=10000（上限），前复权 adj_type="F"。
 每个品种每个周期建连接→拉数据→关连接，间隔 0.3s。
 """
-import json
 import time
 import sys
 from pathlib import Path
 
 import pandas as pd
 from datetime import timezone, timedelta
-from tqsdk import TqApi, TqAuth, TqSim
 
-# ── 配置 ──
-settings = json.loads(Path(r"D:\cl\AlphaMaster\web_settings.json").read_text(encoding="utf-8"))
-user = settings.get("tqsdk_user", "")
-pwd = settings.get("tqsdk_password", "")
-if not user or not pwd:
-    user, pwd = "七斗居士", "ghhkphs8"
+from utils.data_credentials import require_tqsdk_credentials
+
+user, pwd = require_tqsdk_credentials()
+from tqsdk import TqApi, TqAuth, TqSim
 
 DATA_LENGTH = 10000
 BJ_TZ = timezone(timedelta(hours=8))
@@ -73,7 +69,6 @@ ok = 0
 fail = 0
 skipped = 0
 
-print(f"tqsdk: {user}")
 print(f"品种: {len(SYMBOL_MAP)} 个 × 周期: {len(TIMEFRAMES)} 个 = {total} 个文件")
 print("=" * 80)
 sys.stdout.flush()
@@ -91,8 +86,8 @@ for sym_name, tqsdk_sym in SYMBOL_MAP.items():
         try:
             api = TqApi(TqSim(), auth=TqAuth(user, pwd), disable_print=True)
             df_raw = api.get_kline_serial(tqsdk_sym, dur, data_length=DATA_LENGTH, adj_type="F")
-        except Exception as exc:
-            print(f"[{done}/{total}] {sym_name} {tf_name}: ERROR {exc}")
+        except Exception:
+            print(f"[{done}/{total}] {sym_name} {tf_name}: tqsdk 请求失败")
             fail += 1
             sys.stdout.flush()
             continue

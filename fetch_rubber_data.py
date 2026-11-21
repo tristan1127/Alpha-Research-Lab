@@ -4,7 +4,6 @@
 使用 tqsdk 天勤量化，前复权 adj_type="F"。
 周期: M15, M30, H1, D1
 """
-import json
 import sys
 import time
 from pathlib import Path
@@ -12,20 +11,9 @@ from pathlib import Path
 import pandas as pd
 from datetime import timezone, timedelta
 
-# 读取 tqsdk 凭证
-settings_path = Path(r"D:\cl\AlphaMaster\web_settings.json")
-try:
-    settings = json.loads(settings_path.read_text(encoding="utf-8"))
-    user = str(settings.get("tqsdk_user", "")).strip()
-    pwd = str(settings.get("tqsdk_password", "")).strip()
-except Exception:
-    user, pwd = "", ""
+from utils.data_credentials import require_tqsdk_credentials
 
-if not user or not pwd:
-    user, pwd = "七斗居士", "ghhkphs8"
-
-print(f"tqsdk 账号: {user}")
-print("=" * 60)
+user, pwd = require_tqsdk_credentials()
 
 # 橡胶主连 tqsdk 代码
 TQSDK_SYMBOL = "KQ.m@SHFE.ru"
@@ -58,8 +46,8 @@ for tf_name, duration in TIMEFRAMES.items():
             TQSDK_SYMBOL, duration, data_length=DATA_LENGTH, adj_type="F"
         )
         print(f"  拉取到 {len(df)} 根 K 线")
-    except Exception as exc:
-        print(f"  [ERROR] tqsdk 连接失败: {exc}")
+    except Exception:
+        print("  [ERROR] tqsdk 请求失败")
         if api is not None:
             try:
                 api.close()

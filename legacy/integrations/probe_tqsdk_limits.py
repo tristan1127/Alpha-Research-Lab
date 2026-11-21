@@ -1,14 +1,19 @@
 # -*- coding: utf-8 -*-
 """探索 tqsdk get_kline_serial 的周期和 data_length 上限。"""
-import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from utils.data_credentials import require_tqsdk_credentials
+
+user, pwd = require_tqsdk_credentials()
 from tqsdk import TqApi, TqAuth, TqSim
 
-settings = json.loads(Path(r"D:\cl\AlphaMaster\web_settings.json").read_text(encoding="utf-8"))
-user = settings.get("tqsdk_user", "")
-pwd = settings.get("tqsdk_password", "")
-
-api = TqApi(TqSim(), auth=TqAuth(user, pwd), disable_print=True)
+try:
+    api = TqApi(TqSim(), auth=TqAuth(user, pwd), disable_print=True)
+except Exception:
+    raise SystemExit("tqsdk 请求失败，请检查配置或网络") from None
 
 symbol = "KQ.m@SHFE.ru"
 
@@ -35,23 +40,23 @@ for dur, name in test_durations:
     try:
         df = api.get_kline_serial(symbol, dur, data_length=8000, adj_type="F")
         got_8000 = len(df)
-    except Exception as e:
-        got_8000 = f"ERROR: {e}"
+    except Exception:
+        got_8000 = "ERROR: tqsdk 请求失败"
         df = None
 
     # 再试 50000
     try:
         df2 = api.get_kline_serial(symbol, dur, data_length=50000, adj_type="F")
         got_50000 = len(df2)
-    except Exception as e:
-        got_50000 = f"ERROR: {e}"
+    except Exception:
+        got_50000 = "ERROR: tqsdk 请求失败"
 
     # 再试 100000
     try:
         df3 = api.get_kline_serial(symbol, dur, data_length=100000, adj_type="F")
         got_100000 = len(df3)
-    except Exception as e:
-        got_100000 = f"ERROR: {e}"
+    except Exception:
+        got_100000 = "ERROR: tqsdk 请求失败"
 
     print(f"{name:>4s} (dur={dur:>6d}):  len_8000={got_8000}  len_50000={got_50000}  len_100000={got_100000}")
 

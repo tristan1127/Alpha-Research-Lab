@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """验证 tqsdk 账户能否登录并获取行情数据"""
+import sys
+
+from utils.data_credentials import require_tqsdk_credentials
+
+USER, PASSWORD = require_tqsdk_credentials()
 from tqsdk import TqApi, TqAuth
-import sys, time
 
-USER = "七斗居士"
-PASSWORD = "ghhkphs8"
-
-print(f"正在登录 tqsdk: {USER}")
 try:
     api = TqApi(auth=TqAuth(USER, PASSWORD))
     print("[OK] 登录成功!")
@@ -28,6 +28,6 @@ try:
     print("\n[OK] 账户有效, 行情数据获取成功!")
     
     api.close()
-except Exception as e:
-    print(f"[FAIL] {type(e).__name__}: {e}")
+except Exception:
+    print("[FAIL] tqsdk 请求失败，请检查配置或网络")
     sys.exit(1)
