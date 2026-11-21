@@ -34,11 +34,12 @@ def test_record_and_summarize_session(isolated_training_time: Path, monkeypatch:
     assert summary.session_seconds is None
 
     live_start = end + timedelta(minutes=5)
+    now = live_start
 
     class FixedClock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return live_start
+            return now
 
     monkeypatch.setattr(tt, "datetime", FixedClock)
     job = {
@@ -48,7 +49,12 @@ def test_record_and_summarize_session(isolated_training_time: Path, monkeypatch:
     }
     live = tt.get_training_time_summary("XAUUSD", job=job, active=True)
     assert live.session_seconds == 0
-    assert live.history_total_seconds >= 9000
+    assert live.history_total_seconds == 9000
+
+    now += timedelta(minutes=1)
+    live = tt.get_training_time_summary("XAUUSD", job=job, active=True)
+    assert live.session_seconds == 60
+    assert live.history_total_seconds == 9060
 
 
 def test_backfill_from_logs(isolated_training_time: Path) -> None:

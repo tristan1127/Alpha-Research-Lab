@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = PROJECT_ROOT / "web_settings.json"
 STRATEGIES_DIR = PROJECT_ROOT / "strategies"
+_SETTINGS_LOCK = Lock()
 
 _DEFAULT = {
     "last_data_file": "",
@@ -103,7 +106,26 @@ def _recover_last_data_file(current: dict) -> str:
     return cur
 
 
+def _write_settings(data: dict) -> None:
+    pending = None
+    try:
+        with NamedTemporaryFile(
+            dir=SETTINGS_PATH.parent, prefix=".web_settings-", mode="w", encoding="utf-8", delete=False,
+        ) as stream:
+            pending = Path(stream.name)
+            json.dump(data, stream, indent=2, ensure_ascii=False)
+        pending.replace(SETTINGS_PATH)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
 def load_settings() -> dict:
+    with _SETTINGS_LOCK:
+        return _load_settings()
+
+
+def _load_settings() -> dict:
     if not SETTINGS_PATH.exists():
         return dict(_DEFAULT)
     try:
@@ -153,17 +175,19 @@ def load_settings() -> dict:
     if recovered != out.get("last_data_file") and _is_production_settings_path():
         out["last_data_file"] = recovered
         if recovered:
-            SETTINGS_PATH.write_text(
-                json.dumps(out, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            _write_settings(out)
     elif recovered != out.get("last_data_file"):
         out["last_data_file"] = recovered
     return out
 
 
 def save_settings(data: dict) -> dict:
-    current = load_settings()
+    with _SETTINGS_LOCK:
+        return _save_settings(data)
+
+
+def _save_settings(data: dict) -> dict:
+    current = _load_settings()
     if "last_data_file" in data:
         path = str(data["last_data_file"] or "").strip()
         if (
@@ -227,8 +251,5 @@ def save_settings(data: dict) -> dict:
         current["feishu_webhook_url"] = str(data["feishu_webhook_url"] or "").strip()
     if "feishu_secret" in data:
         current["feishu_secret"] = str(data["feishu_secret"] or "").strip()
-    SETTINGS_PATH.write_text(
-        json.dumps(current, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    _write_settings(current)
     return current

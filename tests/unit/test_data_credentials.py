@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from utils.data_credentials import require_tqsdk_credentials, require_tushare_token
+from utils.data_credentials import connect_mt5, require_tqsdk_credentials, require_tushare_token
 from web import settings
 from web.data_sources.base import DataSourceUnavailable
 from web.data_sources.domestic_futures_source import DomesticFuturesSource
@@ -73,8 +73,23 @@ def test_legacy_commands_can_be_imported_without_provider_sdks(tmp_path, monkeyp
     commands = (
         "_test_tqsdk_login", "download_pvc_5m", "fetch_all_domestic_futures",
         "fetch_rubber_data", "fetch_rubber_full", "legacy.integrations.probe_tqsdk_limits",
+        "legacy.integrations.get_spreads",
         "run_v1_backtest", "save_metals_best", "verify_data_integrity",
     )
     for command in commands:
         assert callable(importlib.import_module(command).main)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(("name", "invalid"), [
+    ("MT5_LOGIN", ""), ("MT5_LOGIN", "4_2"), ("MT5_PASSWORD", " "), ("MT5_SERVER", ""),
+])
+def test_mt5_requires_explicit_account_before_initializing(monkeypatch, name, invalid):
+    mt5 = Mock()
+    monkeypatch.setenv("MT5_LOGIN", "42")
+    monkeypatch.setenv("MT5_PASSWORD", "fixture-pass")
+    monkeypatch.setenv("MT5_SERVER", "fixture-server")
+    monkeypatch.setenv(name, invalid)
+    with pytest.raises(ConnectionError, match="MT5_LOGIN"):
+        connect_mt5(mt5)
+    mt5.initialize.assert_not_called()

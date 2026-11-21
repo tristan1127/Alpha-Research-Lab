@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -64,3 +66,19 @@ def test_non_object_settings_use_defaults_without_rewriting_file():
     settings.SETTINGS_PATH.write_text("[]", encoding="utf-8")
     assert settings.load_settings()["debug_mode"] is False
     assert settings.SETTINGS_PATH.read_text(encoding="utf-8") == "[]"
+
+
+def test_settings_replacement_preserves_existing_file_on_failure(monkeypatch):
+    path = settings_mod.SETTINGS_PATH
+    save_settings({"debug_mode": True})
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+    def fail_replace(self, target):
+        raise OSError("simulated settings replacement failure")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="replacement failure"):
+        save_settings({"debug_mode": False})
+    assert load_settings()["debug_mode"] is True
+    assert set(path.parent.iterdir()) == {path}

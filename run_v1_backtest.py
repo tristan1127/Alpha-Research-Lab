@@ -4,6 +4,8 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 
+from utils.data_credentials import connect_mt5
+
 from config import Config
 from data_pipeline.data_manager import MT5DataManager
 from data_pipeline.fetcher import MT5DataFetcher
@@ -29,7 +31,7 @@ def mdd(c): return float((np.maximum.accumulate(c)-c).max())
 def main():
     # 真实点差
     import MetaTrader5 as mt5
-    mt5.initialize()
+    connect_mt5(mt5)
     costs = {}
     for sym in Config.SYMBOLS:
         tick = mt5.symbol_info_tick(sym)

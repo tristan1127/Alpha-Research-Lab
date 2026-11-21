@@ -125,7 +125,7 @@ async function loadConfig() {
     if (epoch === state.dataEpoch && !state.overviewLoaded) state.dataset = cfg.data_file;
     if (strategyEpoch === state.strategyEpoch) state.strategy = cfg.strategy_file;
     $("debugModeCheck").checked = Boolean(cfg.debug_mode);
-    $("aiBaseUrlInput").value = cfg.ai_base_url || "https://api.deepseek.com";
+    $("aiBaseUrlInput").value = cfg.ai_base_url ?? "https://api.deepseek.com";
     $("aiModelInput").value = cfg.ai_model || "deepseek-v4-flash";
     if (["openclaw", "openclaw_wb"].includes(cfg.ai_provider)) $("aiApiKeyInput").value = cfg.ai_provider;
     $("btCommissionInput").value = cfg.bt_commission_pct ?? 0.02;

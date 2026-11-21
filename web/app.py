@@ -60,7 +60,7 @@ setup_logging()
 logger = get_logger()
 
 app = FastAPI(title="AlphaMaster Training", version="1.1.0")
-_LOOPBACK_HOST = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?")
+_LOOPBACK_HOST = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?")
 
 
 class StartTrainingRequest(BaseModel):
@@ -125,10 +125,20 @@ class FeishuTestRequest(BaseModel):
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     host = request.headers.get("host", "").lower()
-    if not _LOOPBACK_HOST.fullmatch(host):
+    authority = _LOOPBACK_HOST.fullmatch(host)
+    if not authority:
         return JSONResponse(status_code=400, content={"detail": "Loopback host required"})
+    address, supplied_port = authority.groups()
+    scheme = request.url.scheme
+    default_port = 443 if scheme == "https" else 80
+    port = int(supplied_port) if supplied_port else default_port
+    if not 1 <= port <= 65535:
+        return JSONResponse(status_code=400, content={"detail": "Invalid Host port"})
     origin = request.headers.get("origin")
-    if (origin and origin != f"{request.url.scheme}://{host}") or (
+    allowed_origins = {f"{scheme}://{address}:{port}"}
+    if port == default_port:
+        allowed_origins.add(f"{scheme}://{address}")
+    if (origin is not None and origin.lower() not in allowed_origins) or (
         request.url.path.startswith("/api/")
         and request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
     ):
@@ -193,7 +203,7 @@ def _browse_data_file() -> dict[str, Any]:
         return {"ok": False, "cancelled": True}
 
     if is_debug_mode():
-        logger.info("Selected file: %s", path)
+        logger.info("Data file selected")
     info = _inspect_or_http(path)
     save_settings({"last_data_file": info["data_file"]})
     return {"ok": True, "cancelled": False, **info}
@@ -248,7 +258,7 @@ def _browse_strategy_file() -> dict[str, Any]:
         return {"ok": False, "cancelled": True}
 
     if is_debug_mode():
-        logger.info("Selected strategy: %s", path)
+        logger.info("Strategy file selected")
     info = _inspect_strategy_or_http(path)
     save_settings({"last_strategy_file": info["strategy_file"]})
     return {"ok": True, "cancelled": False, **info}
@@ -337,9 +347,29 @@ def api_client_log(req: ClientLogRequest) -> dict[str, bool]:
     return {"ok": True}
 
 
+def _visible_ai_base_url(settings: dict[str, Any]) -> str:
+    from web.ai_providers import _normalize_base_url
+
+    try:
+        return _normalize_base_url(settings.get("ai_base_url"))
+    except ValueError:
+        return ""
+
+
+def _checked_ai_base_url(url: str) -> str:
+    from web.ai_providers import _normalize_base_url
+
+    try:
+        return _normalize_base_url(url)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
 def _public_settings(settings: dict[str, Any]) -> dict[str, Any]:
     private_fields = {"ai_api_key", "feishu_webhook_url", "feishu_secret"}
     public = {key: value for key, value in settings.items() if key not in private_fields}
+    if "ai_base_url" in public:
+        public["ai_base_url"] = _visible_ai_base_url(settings)
     return {**public, "has_ai_api_key": bool(settings.get("ai_api_key"))}
 
 
@@ -362,7 +392,7 @@ def api_put_settings(req: SettingsRequest, redact: bool = False) -> dict[str, An
     if req.ai_api_key is not None:
         payload["ai_api_key"] = req.ai_api_key
     if req.ai_base_url is not None:
-        payload["ai_base_url"] = req.ai_base_url
+        payload["ai_base_url"] = _checked_ai_base_url(req.ai_base_url)
     if req.ai_model is not None:
         payload["ai_model"] = req.ai_model
     if req.bt_commission_pct is not None:
@@ -405,7 +435,7 @@ def api_config() -> dict[str, Any]:
         "debug_mode": load_settings().get("debug_mode", False),
         "ai_provider": settings.get("ai_provider", "deepseek"),
         "has_ai_api_key": bool(settings.get("ai_api_key")),
-        "ai_base_url": settings.get("ai_base_url", "https://api.deepseek.com"),
+        "ai_base_url": _visible_ai_base_url(settings),
         "ai_model": settings.get("ai_model", "deepseek-v4-flash"),
         "bt_commission_pct": settings.get("bt_commission_pct", 0.02),
         "bt_slippage_pct": settings.get("bt_slippage_pct", 0.01),
@@ -434,7 +464,7 @@ def api_ai_analyze_training(req: AnalyzeTrainingRequest):
     settings = load_settings()
     raw_key = req.api_key if req.api_key is not None else settings.get("ai_api_key") or ""
     key_lower = str(raw_key).strip().lower()
-    base_url = (
+    base_url = _checked_ai_base_url(
         req.base_url
         if req.base_url is not None
         else settings.get("ai_base_url") or ""

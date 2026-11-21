@@ -19,6 +19,8 @@ import torch
 
 from model_core.vm import StackVM
 from model_core.features import MT5FeatureEngineer
+from utils.data_credentials import connect_mt5
+
 from model_core.vocab import FORMULA_VOCAB
 from strategy_manager.signal import compute_target_positions_stateless
 from backtest_viz import BacktestEngine, BacktestChart
@@ -75,7 +77,7 @@ def df_to_raw(df):
 names = FORMULA_VOCAB.token_names
 
 def main():
-    mt5.initialize()
+    connect_mt5(mt5)
     print("\n获取实时点差...")
     costs = {}
     for old, new in SYMBOL_MAP.items():

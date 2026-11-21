@@ -88,6 +88,8 @@ def test_web_boundary_allows_local_clients_and_writes_safe_error_records(tmp_pat
 
     for host in ("127.0.0.1:8765", "localhost:8765", "[::1]:8765"):
         assert asyncio.run(web.log_requests(request(host, origin=f"http://{host}"), ok)).status_code == 204
+    for host, origin in (("localhost:80", "http://localhost"), ("[::1]", "http://[::1]:80")):
+        assert asyncio.run(web.log_requests(request(host, origin=origin), ok)).status_code == 204
     assert asyncio.run(web.log_requests(request("fixture.invalid"), ok)).status_code == 400
     assert asyncio.run(web.log_requests(request("localhost:8765", origin="https://fixture.invalid"), ok)).status_code == 403
     assert asyncio.run(web.log_requests(request("localhost:8765", sec_fetch_site="cross-site"), ok)).status_code == 403
@@ -157,3 +159,21 @@ def test_audit_summarizes_log_tails_without_returning_or_changing_raw_entries(tm
     assert "fixture-private-" not in json.dumps(snapshot)
     assert error_path.read_text() == error_log
     assert server_path.read_text() == server_log
+
+
+def test_credential_bearing_ai_url_is_hidden_and_rejected(monkeypatch):
+    import pytest
+
+    web = importlib.import_module("web.app")
+    invalid_url = "https://fixture.invalid/v1?auth=fixture-private-query"
+    monkeypatch.setattr(web, "load_settings", lambda: {"ai_base_url": invalid_url})
+    save = Mock()
+    monkeypatch.setattr(web, "save_settings", save)
+
+    assert web.api_get_settings()["ai_base_url"] == ""
+    assert web.api_config()["ai_base_url"] == ""
+    with pytest.raises(web.HTTPException) as error:
+        web.api_put_settings(web.SettingsRequest(ai_base_url=invalid_url))
+    assert error.value.status_code == 400
+    assert "fixture-private" not in error.value.detail
+    save.assert_not_called()

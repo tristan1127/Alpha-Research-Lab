@@ -224,9 +224,10 @@ def test_all_ts_ops_no_nan_inf_random(N: int, T: int) -> None:
     torch.manual_seed(5)
     x = _randn_tensor(N, T)
     y = _randn_tensor(N, T)
+    z = _randn_tensor(N, T)
 
     for name, fn, arity in _TS_OPS:
-        out = fn(*(x, y, x)[:arity])
+        out = fn(*(x, y, z)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found in output (random input, N={N}, T={T})"
@@ -249,9 +250,10 @@ def test_all_ts_ops_no_nan_inf_zeros(N: int, T: int) -> None:
     """
     x = torch.zeros(N, T)
     y = torch.zeros(N, T)
+    z = torch.zeros_like(x)
 
     for name, fn, arity in _TS_OPS:
-        out = fn(*(x, y, x)[:arity])
+        out = fn(*(x, y, z)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found with zero input (N={N}, T={T})"
@@ -274,9 +276,10 @@ def test_all_ts_ops_no_nan_inf_large_values(N: int, T: int) -> None:
     """
     x = torch.full((N, T), 1e8)
     y = torch.full((N, T), -1e8)
+    z = torch.full_like(x, 5e7)
 
     for name, fn, arity in _TS_OPS:
-        out = fn(*(x, y, x)[:arity])
+        out = fn(*(x, y, z)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found with large-value input (N={N}, T={T})"
@@ -306,9 +309,10 @@ def test_all_ts_ops_no_nan_inf_constant_input(N: int, T: int, const_val: float) 
     """
     x = torch.full((N, T), const_val)
     y = torch.full((N, T), const_val + 1.0)  # distinct constant for TS_CORR_10
+    z = torch.full_like(x, const_val - 1.0)
 
     for name, fn, arity in _TS_OPS:
-        out = fn(*(x, y, x)[:arity])
+        out = fn(*(x, y, z)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found with constant input (val={const_val:.3g}, N={N}, T={T})"

@@ -1,13 +1,12 @@
 """Layered AI fallback for the training-analysis chat (SenseNova gateways).
 
-Order — mirrors PA_Agent's five-layer ladder:
+Fallback order:
 
   1. primary        whatever the user configured (base_url / model / key)
   2. spare model    sensenova-6.8-flash-lite, same gateway and key,
                     used only for rate limits (tpm/quota)
-  3. free pool      Kilo keyless ``:free`` models, any failure after that
+  3. free pool      Kilo keyless ``:free`` models for SenseNova and Ark
   4. fallbacks      entries from ``web_settings.json -> ai_fallbacks``
-  5. openclaw       the local QClaw gateway, when one is detected
 
 Every switch reports a single neutral line: 正在正常分析，请稍等。
 
@@ -144,7 +143,7 @@ def load_fallbacks() -> list[ResolvedProvider]:
 
         raw = load_settings().get("ai_fallbacks") or []
     except Exception:  # noqa: BLE001
-        logger.debug("load_fallbacks: settings unavailable", exc_info=True)
+        logger.debug("load_fallbacks: settings unavailable")
         return []
     out: list[ResolvedProvider] = []
     for item in raw:
@@ -168,18 +167,6 @@ def load_fallbacks() -> list[ResolvedProvider]:
     return out
 
 
-def _openclaw_provider() -> ResolvedProvider | None:
-    try:
-        from web.ai_providers import detect_qclaw, resolve_provider
-
-        if not detect_qclaw(require_alive=True):
-            return None
-        return resolve_provider("openclaw")
-    except Exception:  # noqa: BLE001
-        logger.debug("openclaw layer unavailable", exc_info=True)
-        return None
-
-
 def _progress(on_progress: ProgressFn) -> None:
     if on_progress is None:
         return
@@ -197,7 +184,7 @@ def stream_with_fallbacks(
     timeout: float = 180.0,
     on_progress: ProgressFn = None,
 ) -> Iterator[tuple[str, str]]:
-    """Yield ``("text", chunk)`` / ``("notice", line)`` across the five layers.
+    """Yield ``("text", chunk)`` / ``("notice", line)`` across the fallback layers.
 
     Once a layer has produced output it is never abandoned for a later layer:
     partial text must not be duplicated. An empty answer counts as a failure.
@@ -300,19 +287,5 @@ def stream_with_fallbacks(
         except Exception as exc:  # noqa: BLE001
             errors.append(f"fallback:{fb.model}: {exc}")
             continue
-
-    # ── Layer 5: local openclaw gateway ────────────────────────────────────
-    oc = _openclaw_provider()
-    if oc is not None:
-        try:
-            yield from _run(
-                lambda: stream_chat_completions(
-                    oc, messages, max_tokens=max_tokens, timeout=timeout
-                ),
-                "openclaw",
-            )
-            return
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"openclaw: {exc}")
 
     raise RuntimeError(errors[-1] if errors else "AI 请求失败")

@@ -79,6 +79,7 @@ verification_results.json
 # ── 实盘/运行态文件 ────────────────────────────────────────────────
 portfolio_state.json
 web_settings.json
+.web_settings-*
 ai_analysis_history.json
 train_elapsed.json
 training_time_*.json

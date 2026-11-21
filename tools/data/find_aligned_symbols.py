@@ -31,11 +31,13 @@ NEED = ['USD', 'EUR', 'GBP', 'AUD', 'NZD', 'CAD', 'CHF', 'JPY', 'NOK',
         'HK50', 'AUS200', 'STOXX']
 
 
+from utils.data_credentials import connect_mt5
+
 def main():
     cache = KlineCache()
 
     # Step 1: 连 MT5 获取候选品种列表
-    mt5.initialize()
+    connect_mt5(mt5)
     all_syms = [s.name for s in mt5.symbols_get() if s.trade_mode == 4]
     candidates = []
     for s in all_syms:

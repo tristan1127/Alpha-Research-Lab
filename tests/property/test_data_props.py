@@ -81,7 +81,8 @@ def test_property1_fetcher_returns_canonical_dataframe(symbol: str, timeframe: i
 
     with patch("data_pipeline.fetcher.mt5", mock_mt5), \
          patch("data_pipeline.fetcher._MT5_AVAILABLE", True), \
-         patch("data_pipeline.kline_cache.KlineCache.get", return_value=None):
+         patch("data_pipeline.kline_cache.KlineCache.get", return_value=None), \
+         patch.dict("os.environ", MT5_LOGIN="42", MT5_PASSWORD="fixture-pass", MT5_SERVER="fixture-server"):
 
         from data_pipeline.fetcher import MT5DataFetcher
         with MT5DataFetcher() as fetcher:
