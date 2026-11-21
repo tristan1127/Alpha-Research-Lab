@@ -36,7 +36,7 @@ def main() -> None:
     url_host = "[::1]" if host == "::1" else host
     debug = bool(load_settings().get("debug_mode", False))
 
-    print(f"\n  AlphaMaster 量化因子挖掘中心")
+    print("\n  Alpha Research Lab")
     print(f"  → http://{url_host}:{args.port}")
     print(f"  调试模式: {'开启' if debug else '关闭（默认）'}\n")
 

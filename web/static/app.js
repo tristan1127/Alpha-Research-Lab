@@ -44,7 +44,7 @@ async function json(path, options) {
 
 function showError(key, error) {
   state.error = { key, copy: error?.copy, detail: error?.copy ? "" : error?.message };
-  state.clientErrors.push({ ...state.error, time: new Date() });
+  state.clientErrors.push({ key, time: new Date() });
   if (state.clientErrors.length > 80) state.clientErrors.shift();
   renderError();
   renderDebug();
@@ -423,19 +423,28 @@ async function startBacktest() {
 }
 
 function renderDebug() {
+  const connection = $("auditConnection");
+  const connected = state.overviewLoaded && !state.overviewError;
+  setCopy(connection, connected ? "status.connected" : state.overviewError ? "status.unavailable" : "status.loading");
+  connection.classList.toggle("good", connected);
+  connection.classList.toggle("bad", Boolean(state.overviewError));
+
   const sections = [];
   if (state.clientErrors.length) {
-    sections.push(t("audit.clientErrors"), ...state.clientErrors.map((error) => {
-      const detail = error.copy ? t(...error.copy) : error.detail;
-      return `[${formatDate(error.time)}] ${t(error.key)}${detail ? `\n${detail}` : ""}`;
-    }));
+    sections.push(t("audit.clientErrors"), ...state.clientErrors.map(({ key, time }) => (
+      `[${formatDate(time)}] ${t(key)}`
+    )));
   }
   if (state.debugLogs?.error_tail?.length) sections.push(t("audit.serverErrors"), ...state.debugLogs.error_tail);
   if ($("debugModeCheck").checked && state.debugLogs?.server_tail?.length) sections.push(t("audit.serverLogs"), ...state.debugLogs.server_tail);
   if (sections.length) renderLog($("debugView"), sections.join("\n"));
-  else setCopy($("debugView"), state.debugError ? "status.unavailable" : "audit.logEmpty");
-  const path = state.debugLogs?.error_log ?? state.config?.error_log;
-  if (path) setCopy($("debugLogPaths"), "audit.localPath", { path });
+  else setCopy($("debugView"), state.debugLogs ? "audit.logEmpty" : state.debugError ? "status.unavailable" : "status.loading");
+  const summary = $("auditLogStatus");
+  summary.hidden = !state.debugError || !sections.length;
+  if (!summary.hidden) setCopy(summary, state.debugLogs ? "audit.logStale" : "status.unavailable");
+  const error = state.debugLogs?.error_log ?? state.config?.error_log;
+  const server = state.debugLogs?.server_log ?? state.config?.server_log;
+  if (error && server) setCopy($("debugLogPaths"), "audit.localPath", { error, server });
 }
 
 async function refreshDebug() {

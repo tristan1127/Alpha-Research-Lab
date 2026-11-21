@@ -12,7 +12,7 @@ import run_web
     (["--host", "localhost"], "127.0.0.1"),
     (["--host", "::1"], "::1"),
 ])
-def test_web_launcher_binds_to_loopback(monkeypatch, args, host):
+def test_web_launcher_binds_to_loopback(monkeypatch, capsys, args, host):
     serve = Mock()
     monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=serve))
     monkeypatch.setitem(sys.modules, "web.settings", SimpleNamespace(load_settings=lambda: {}))
@@ -20,6 +20,7 @@ def test_web_launcher_binds_to_loopback(monkeypatch, args, host):
 
     run_web.main()
 
+    assert capsys.readouterr().out.splitlines()[1].strip() == "Alpha Research Lab"
     serve.assert_called_once()
     assert serve.call_args.kwargs["host"] == host
 

@@ -61,7 +61,7 @@ async function fixture(browser, populated, options = {}) {
     const endpoint = url.pathname;
     if (endpoint === "/") return route.fulfill({ path: path.join(staticDir, "index.html") });
     if (endpoint.startsWith("/static/")) return route.fulfill({ path: path.join(staticDir, endpoint.slice(8)) });
-    if (endpoint === "/favicon.ico") return route.fulfill({ status: 204 });
+    if (endpoint === "/favicon.ico") return route.fulfill({ path: path.join(staticDir, "favicon.ico") });
     if (endpoint === unavailable) return route.fulfill({ status: 503, json: { detail: "Fixture unavailable" } });
 
     const method = request.method();
@@ -129,7 +129,9 @@ async function fixture(browser, populated, options = {}) {
       "/api/backtest/report": { available: populated, report: populated ? sampleReport : null, charts: [] },
       "/api/backtest/equity": { available: populated, focus_symbol: "TEST",
         data: populated ? (legacyEquity ? { ...sampleEquity, labels: null } : sampleEquity) : null },
-      "/api/debug/logs": { error_log: "/fixture/errors.log", error_tail: ["Fixture error log"], server_tail: ["Fixture server log"] },
+      "/api/debug/logs": { error_log: "/fixture/errors.log", server_log: "/fixture/server.log",
+        error_tail: ["[2026-11-20 04:02:00 UTC] GET /favicon.ico → HTTP 404"],
+        server_tail: ["2026-11-21 21:05:00,000 [INFO] GET /api/overview → HTTP 200"] },
       "/api/settings?redact=true": { ok: true, debug_mode: true },
       "/api/ai/providers": { providers: [{ id: "openclaw", available: true, gateway_reachable: false }] },
       "/api/realtime/status": { running, count: watches.length, watches, server_time: Date.now() / 1000 },
@@ -365,9 +367,20 @@ async function populatedWorkspace(browser) {
   assert.deepEqual(await page.evaluate(() => activeCharts.get("btEquityChart").chart.data.labels), ["0", "1", "2", "3", "4"]);
 
   await jump(page, "audit");
-  await until(page, "#debugView", "Fixture error log");
+  await until(page, "#debugView", "GET /favicon.ico → HTTP 404");
+  await until(page, "#auditConnection", "Local service connected");
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "/favicon.ico");
+  await page.evaluate(() => showError("errors.title", new Error("fixture-private-browser-detail")));
+  await page.locator("#errorModal").getByRole("button", { name: "Close" }).click();
+  await until(page, "#debugView", "Errors from this page session");
+  assert.doesNotMatch(await page.locator("#debugView").textContent(), /fixture-private-browser-detail/);
+  f.unavailable("/api/debug/logs");
+  await page.locator("#refreshLogs").click();
+  await until(page, "#auditLogStatus", "Showing the last loaded logs");
+  await until(page, "#auditConnection", "Local service connected");
+  f.unavailable(null);
   await page.locator("#debugModeCheck").check();
-  await until(page, "#debugView", "Fixture server log");
+  await until(page, "#debugView", "GET /api/overview → HTTP 200");
   let before = writes.length;
   await page.locator("#page-audit [data-jump=realtime]").click();
   await until(page, "#rtStatusHint", "Paused");

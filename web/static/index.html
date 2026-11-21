@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Alpha Research Lab</title>
+  <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
   <link rel="stylesheet" href="/static/style.css?v=4">
   <script defer src="/static/vendor/chart.umd.js"></script>
-  <script defer src="/static/i18n.js?v=4"></script>
+  <script defer src="/static/i18n.js?v=5"></script>
   <script defer src="/static/workspace.js?v=4"></script>
   <script defer src="/static/charts.js?v=4"></script>
   <script defer src="/static/monitoring.js?v=4"></script>
-  <script defer src="/static/app.js?v=4"></script>
+  <script defer src="/static/app.js?v=5"></script>
 </head>
 <body>
   <a class="skip" href="#main" data-t="actions.skip"></a>
@@ -186,7 +187,16 @@
           <section class="panel holdout"><svg class="icon" aria-hidden="true"><use href="#ic-lock"/></svg><h2 data-t="protocol.holdout"></h2><span class="badge caution" data-t="protocol.sealed"></span><p class="hint" data-t="protocol.holdoutNote"></p></section>
         </div>
         <section class="panel"><div class="panel-head"><div><h2 data-t="realtime.title"></h2><p class="hint" data-t="realtime.description"></p></div><button type="button" class="btn btn-secondary" data-jump="realtime" data-t="actions.openMonitoring"></button></div></section>
-        <section class="panel debug-panel" id="debugPanelSection"><div class="panel-head"><h2 data-t="audit.logs"></h2><label class="checkbox"><input type="checkbox" id="debugModeCheck"><span data-t="audit.debug"></span></label><button type="button" class="btn btn-secondary" id="refreshLogs" data-t="actions.refresh"></button></div><p id="debugLogPaths" class="hint"></p><pre class="log-view" id="debugView" data-t="audit.logEmpty"></pre></section>
+        <section class="panel">
+          <div class="panel-head"><h2 data-t="audit.current"></h2><span id="auditConnection" class="badge" role="status" data-t="status.loading"></span></div>
+        </section>
+        <section class="panel debug-panel" id="debugPanelSection">
+          <div class="panel-head"><h2 data-t="audit.logs"></h2><label class="checkbox"><input type="checkbox" id="debugModeCheck"><span data-t="audit.debug"></span></label><button type="button" class="btn btn-secondary" id="refreshLogs" data-t="actions.refresh"></button></div>
+          <p class="hint" data-t="audit.historyNote"></p>
+          <p id="debugLogPaths" class="hint"></p>
+          <p id="auditLogStatus" class="hint" role="status" hidden></p>
+          <pre class="log-view" id="debugView" data-t="status.loading"></pre>
+        </section>
       </section>
 
       <section class="page" id="page-realtime">

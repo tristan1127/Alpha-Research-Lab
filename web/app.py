@@ -29,6 +29,8 @@ from web.progress import (
     build_strategy_export_filename,
 )
 from web.server_log import (
+    ERROR_LOG,
+    SERVER_LOG,
     debug_snapshot,
     get_logger,
     is_debug_mode,
@@ -320,7 +322,8 @@ def api_routes() -> dict[str, Any]:
 
 @app.get("/api/debug/logs")
 def api_debug_logs(lines: int = 200) -> dict[str, Any]:
-    return debug_snapshot(lines)
+    paths = {route.path for route in app.routes if getattr(route, "methods", None)}
+    return debug_snapshot(lines, paths)
 
 
 @app.post("/api/debug/client-log")
@@ -383,7 +386,6 @@ def api_config(redact: bool = False) -> dict[str, Any]:
                 "valid": False,
                 "message": str(e),
             }
-    snap = debug_snapshot(1)
     strat_ctx = _strategy_context()
     return {
         "train_steps": ModelConfig.TRAIN_STEPS,
@@ -405,8 +407,8 @@ def api_config(redact: bool = False) -> dict[str, Any]:
         "ai_model": settings.get("ai_model", "deepseek-v4-flash"),
         "bt_commission_pct": settings.get("bt_commission_pct", 0.02),
         "bt_slippage_pct": settings.get("bt_slippage_pct", 0.01),
-        "server_log": snap["server_log"],
-        "error_log": snap["error_log"],
+        "server_log": str(SERVER_LOG),
+        "error_log": str(ERROR_LOG),
     }
 
 
@@ -1134,6 +1136,11 @@ def api_realtime_feishu_test(req: FeishuTestRequest) -> dict[str, Any]:
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/vnd.microsoft.icon")
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
