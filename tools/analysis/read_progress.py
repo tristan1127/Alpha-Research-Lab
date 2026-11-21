@@ -1,6 +1,8 @@
 """read_progress.py — 读取当前训练进度并做回测分析"""
 import sys, torch
-sys.path.insert(0, '.')
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 ckpt = torch.load('checkpoints/ckpt_step_0480.pt', map_location='cpu', weights_only=False)
 h       = ckpt['training_history']

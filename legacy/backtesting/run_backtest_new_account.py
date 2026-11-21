@@ -11,7 +11,7 @@ run_backtest_new_account.py — 用新账号品种名跑旧因子回测
 import json, sys, math
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import MetaTrader5 as mt5
 import pandas as pd

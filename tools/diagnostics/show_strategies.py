@@ -1,5 +1,7 @@
 import json, sys, glob
-sys.path.insert(0,'.')
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from model_core.vocab import FORMULA_VOCAB
 names = FORMULA_VOCAB.token_names
 
