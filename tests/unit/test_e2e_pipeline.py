@@ -6,8 +6,8 @@ tests/unit/test_e2e_pipeline.py -- 端到端流水线集成测试（Task 14.1）
 
 关键数字（当前扩展后）：
   - 特征数  F = 65（8 大类）
-  - 算子数  O = 66
-  - vocab size  = F + O = 131
+  - 算子数  O = 62
+  - vocab size  = F + O = 127
   - feat_offset = 65
   - VOCAB_VERSION 为确定性哈希（"v" + sha256[:12]）
 """
@@ -52,19 +52,17 @@ class TestKeyNumbers:
         )
 
     def test_operator_count(self):
-        """算子数应 == 66（含 CS_RANK/CS_SCALE/CS_NEUTRALIZE 等新增）。"""
-        assert len(OPS_CONFIG) == 66, (
-            f"期望 66 个算子，实际 {len(OPS_CONFIG)}"
+        """当前词表应包含 62 个算子。"""
+        assert len(OPS_CONFIG) == 62, (
+            f"期望 62 个算子，实际 {len(OPS_CONFIG)}"
         )
 
     def test_vocab_size(self):
-        """词表总大小 == 65 + 66 == 131。"""
-        assert FORMULA_VOCAB.size == 131, (
-            f"期望 vocab size=131，实际 {FORMULA_VOCAB.size}"
-        )
+        """词表大小与特征和算子总数一致。"""
+        assert FORMULA_VOCAB.size == len(FEATURE_NAMES) + len(OPS_CONFIG)
 
     def test_feat_offset(self):
-        """feat_offset == 65（feature token id ∈ [0,64]，operator id ∈ [65,130]）。"""
+        """feat_offset == 65（feature token id ∈ [0,64]，operator id ∈ [65,126]）。"""
         assert FORMULA_VOCAB.operator_offset == 65
 
     def test_vocab_version_format(self):
@@ -122,9 +120,9 @@ class TestStackVM:
         vm = StackVM()
         assert vm.feat_offset == 65
 
-    def test_op_map_size_is_66(self):
+    def test_op_map_covers_operator_token_ids(self):
         vm = StackVM()
-        assert len(vm.op_map) == 66
+        assert set(vm.op_map) == set(range(FORMULA_VOCAB.operator_offset, FORMULA_VOCAB.size))
 
 
 # ─────────────────────────────────────────────────────────────────────────

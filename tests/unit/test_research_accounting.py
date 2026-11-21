@@ -177,7 +177,7 @@ def test_web_serves_equity_and_drawdown(tmp_path, monkeypatch):
         await web.app({"type": "http", "asgi": {"version": "3.0"},
                        "http_version": "1.1", "scheme": "http", "method": "GET",
                        "path": path.path, "raw_path": path.path.encode(),
-                       "query_string": path.query.encode(), "headers": []}, receive, send)
+                       "query_string": path.query.encode(), "headers": [(b"host", b"127.0.0.1")]}, receive, send)
         assert messages[0]["status"] == 200
         return b"".join(m.get("body", b"") for m in messages)
 

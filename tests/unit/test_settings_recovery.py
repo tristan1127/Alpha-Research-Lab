@@ -56,3 +56,11 @@ def test_save_settings_ignores_ephemeral_path(project: Path, monkeypatch: pytest
     )
     loaded = load_settings()
     assert loaded["last_data_file"] == "D:\\real\\XAUUSD_H1.parquet"
+
+
+def test_non_object_settings_use_defaults_without_rewriting_file():
+    from web import settings
+
+    settings.SETTINGS_PATH.write_text("[]", encoding="utf-8")
+    assert settings.load_settings()["debug_mode"] is False
+    assert settings.SETTINGS_PATH.read_text(encoding="utf-8") == "[]"

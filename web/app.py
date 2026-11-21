@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
-import traceback
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -60,12 +60,7 @@ setup_logging()
 logger = get_logger()
 
 app = FastAPI(title="AlphaMaster Training", version="1.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_LOOPBACK_HOST = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?")
 
 
 class StartTrainingRequest(BaseModel):
@@ -129,41 +124,48 @@ class FeishuTestRequest(BaseModel):
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
+    host = request.headers.get("host", "").lower()
+    if not _LOOPBACK_HOST.fullmatch(host):
+        return JSONResponse(status_code=400, content={"detail": "Loopback host required"})
+    origin = request.headers.get("origin")
+    if (origin and origin != f"{request.url.scheme}://{host}") or (
+        request.url.path.startswith("/api/")
+        and request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
+    ):
+        return JSONResponse(status_code=403, content={"detail": "Same-origin requests required"})
+
     started = time.perf_counter()
     try:
         response = await call_next(request)
     except Exception as exc:
-        log_error(f"{request.method} {request.url.path} unhandled", exc)
-        raise
+        log_error("Web request failed", exc)
+        response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+    # Route templates keep arbitrary path values out of diagnostics.
+    path = getattr(request.scope.get("route"), "path", "-")
+    method = request.method
+    if method not in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}:
+        method = "OTHER"
     elapsed_ms = (time.perf_counter() - started) * 1000
     if is_debug_mode():
-        logger.info(
-            "%s %s -> %s (%.1fms)",
-            request.method,
-            request.url.path,
-            response.status_code,
-            elapsed_ms,
-        )
+        logger.info("%s %s -> %s (%.1fms)", method, path, response.status_code, elapsed_ms)
     if response.status_code >= 400:
-        log_error(f"{request.method} {request.url.path} -> HTTP {response.status_code}")
+        log_error(f"{method} {path} -> HTTP {response.status_code}")
     return response
 
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
-    log_error(f"{request.method} {request.url.path} HTTP {exc.status_code}: {exc.detail}")
-    detail = exc.detail
-    if not isinstance(detail, str):
-        detail = str(detail)
-    return JSONResponse(status_code=exc.status_code, content={"detail": detail})
-
-
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception):
-    log_error(f"{request.method} {request.url.path} crashed", exc)
     return JSONResponse(
-        status_code=500,
-        content={"detail": str(exc), "traceback": traceback.format_exc()},
+        status_code=exc.status_code, content={"detail": str(exc.detail)}, headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]},
     )
 
 
@@ -321,26 +323,29 @@ def api_routes() -> dict[str, Any]:
 
 
 @app.get("/api/debug/logs")
-def api_debug_logs(lines: int = 200) -> dict[str, Any]:
+def api_debug_logs(lines: Annotated[int, Query(ge=1, le=1000)] = 200) -> dict[str, Any]:
     paths = {route.path for route in app.routes if getattr(route, "methods", None)}
     return debug_snapshot(lines, paths)
 
 
 @app.post("/api/debug/client-log")
 def api_client_log(req: ClientLogRequest) -> dict[str, bool]:
-    msg = req.message
-    if req.context:
-        msg = f"{msg} | context={req.context}"
     if req.level == "error":
-        log_error(f"[client] {msg}")
+        log_error("[client] Error reported")
     elif is_debug_mode():
-        logger.info("[client] %s", msg)
+        logger.info("[client] Diagnostic reported")
     return {"ok": True}
+
+
+def _public_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    private_fields = {"ai_api_key", "feishu_webhook_url", "feishu_secret"}
+    public = {key: value for key, value in settings.items() if key not in private_fields}
+    return {**public, "has_ai_api_key": bool(settings.get("ai_api_key"))}
 
 
 @app.get("/api/settings")
 def api_get_settings() -> dict[str, Any]:
-    return load_settings()
+    return _public_settings(load_settings())
 
 
 @app.put("/api/settings")
@@ -369,11 +374,11 @@ def api_put_settings(req: SettingsRequest, redact: bool = False) -> dict[str, An
         set_debug_mode(req.debug_mode)
     if redact:
         return {"ok": True, "debug_mode": bool(saved.get("debug_mode"))}
-    return {"ok": True, **saved}
+    return {"ok": True, **_public_settings(saved)}
 
 
 @app.get("/api/config")
-def api_config(redact: bool = False) -> dict[str, Any]:
+def api_config() -> dict[str, Any]:
     settings = load_settings()
     data_file = settings.get("last_data_file") or ""
     file_info = None
@@ -399,10 +404,7 @@ def api_config(redact: bool = False) -> dict[str, Any]:
         "strategy_file": strat_ctx["strategy_file"],
         "debug_mode": load_settings().get("debug_mode", False),
         "ai_provider": settings.get("ai_provider", "deepseek"),
-        **(
-            {"has_ai_api_key": bool(settings.get("ai_api_key"))}
-            if redact else {"ai_api_key": settings.get("ai_api_key", "")}
-        ),
+        "has_ai_api_key": bool(settings.get("ai_api_key")),
         "ai_base_url": settings.get("ai_base_url", "https://api.deepseek.com"),
         "ai_model": settings.get("ai_model", "deepseek-v4-flash"),
         "bt_commission_pct": settings.get("bt_commission_pct", 0.02),
@@ -464,8 +466,8 @@ def api_ai_analyze_training(req: AnalyzeTrainingRequest):
                 symbol=req.symbol,
             ):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+        except Exception:
+            yield f"data: {json.dumps({'type': 'error', 'message': 'AI 分析失败，请检查本地设置'}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         event_gen(),
@@ -1080,19 +1082,12 @@ def api_realtime_stop() -> dict[str, Any]:
 
 
 @app.get("/api/realtime/feishu")
-def api_realtime_feishu_get(redact: bool = False) -> dict[str, Any]:
-    s = load_settings()
-    if redact:
-        return {"enabled": bool(s.get("feishu_enabled"))}
-    return {
-        "enabled": bool(s.get("feishu_enabled")),
-        "webhook_url": s.get("feishu_webhook_url") or "",
-        "secret": s.get("feishu_secret") or "",
-    }
+def api_realtime_feishu_get() -> dict[str, Any]:
+    return {"enabled": bool(load_settings().get("feishu_enabled"))}
 
 
 @app.put("/api/realtime/feishu")
-def api_realtime_feishu_put(req: FeishuSettingsRequest, redact: bool = False) -> dict[str, Any]:
+def api_realtime_feishu_put(req: FeishuSettingsRequest) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     if req.enabled is not None:
         payload["feishu_enabled"] = bool(req.enabled)
@@ -1101,14 +1096,7 @@ def api_realtime_feishu_put(req: FeishuSettingsRequest, redact: bool = False) ->
     if req.secret is not None:
         payload["feishu_secret"] = req.secret
     saved = save_settings(payload)
-    if redact:
-        return {"ok": True, "enabled": bool(saved.get("feishu_enabled"))}
-    return {
-        "ok": True,
-        "enabled": bool(saved.get("feishu_enabled")),
-        "webhook_url": saved.get("feishu_webhook_url") or "",
-        "secret": saved.get("feishu_secret") or "",
-    }
+    return {"ok": True, "enabled": bool(saved.get("feishu_enabled"))}
 
 
 @app.post("/api/realtime/feishu/test")

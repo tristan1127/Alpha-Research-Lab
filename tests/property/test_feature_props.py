@@ -13,6 +13,7 @@ import pytest
 from hypothesis import given, settings, strategies as st, assume
 
 from model_core.features import MT5FeatureEngineer
+from model_core.vocab import FORMULA_VOCAB
 
 
 # ── Shared helpers ─────────────────────────────────────────────────────────────
@@ -59,18 +60,14 @@ def _make_raw_dict(
 def test_property3_feature_tensor_shape(n: int, t: int):
     """
     For any N symbols and T timesteps, MT5FeatureEngineer.compute_features()
-    must return a tensor of shape exactly [N, 10, T].
-
-    Feature count was upgraded from 6 to 10 (added ATR, RVOL, RET20, AC1).
+    must return [N, F, T], where F is the vocabulary feature count.
 
     Validates: Requirements 3.3, 4.2, 4.4
     """
     raw_dict = _make_raw_dict(n, t)
     features = MT5FeatureEngineer.compute_features(raw_dict)
 
-    assert features.shape == (n, 20, t), (
-        f"Expected shape ({n}, 20, {t}), got {tuple(features.shape)}"
-    )
+    assert features.shape == (n, FORMULA_VOCAB.feature_count, t)
 
 
 # ── Property 4: 特征值有界性 ──────────────────────────────────────────────────

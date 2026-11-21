@@ -80,11 +80,12 @@ def test_property1_fetcher_returns_canonical_dataframe(symbol: str, timeframe: i
     mock_mt5.last_error.return_value = (0, "No error")
 
     with patch("data_pipeline.fetcher.mt5", mock_mt5), \
-         patch("data_pipeline.fetcher._MT5_AVAILABLE", True):
+         patch("data_pipeline.fetcher._MT5_AVAILABLE", True), \
+         patch("data_pipeline.kline_cache.KlineCache.get", return_value=None):
 
         from data_pipeline.fetcher import MT5DataFetcher
-        fetcher = MT5DataFetcher()
-        df = fetcher.fetch(symbol, timeframe, count=5)
+        with MT5DataFetcher() as fetcher:
+            df = fetcher.fetch(symbol, timeframe, count=5)
 
     # ── Assertions ────────────────────────────────────────────────────────────
     assert isinstance(df, pd.DataFrame), "fetch() must return a pandas DataFrame"

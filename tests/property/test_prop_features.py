@@ -15,6 +15,7 @@ import torch
 from hypothesis import given, settings, strategies as st
 
 from model_core.features import MT5FeatureEngineer
+from model_core.vocab import FORMULA_VOCAB
 
 
 # ── Shared OHLCV generator ─────────────────────────────────────────────────────
@@ -86,17 +87,14 @@ def test_compute_features_shape_and_nan_free(N: int, T: int):
     Property 1: compute_features Output Shape and NaN Safety Invariant
 
     For any N ∈ [1, 10] and T ∈ [21, 200] with positive OHLCV inputs,
-    compute_features must return a tensor of shape [N, 10, T] with no NaN/Inf.
+    compute_features must return [N, F, T], with F from the vocabulary, without NaN/Inf.
 
     **Validates: Requirements F1.1, F1.2, F1.10**
     """
     raw_dict = _make_ohlcv(N, T)
     out = MT5FeatureEngineer.compute_features(raw_dict)
 
-    # Shape invariant: 20 features (expanded from 10)
-    assert out.shape == (N, 20, T), (
-        f"Expected shape ({N}, 20, {T}), got {tuple(out.shape)}"
-    )
+    assert out.shape == (N, FORMULA_VOCAB.feature_count, T)
 
     # NaN safety
     assert not torch.isnan(out).any(), (

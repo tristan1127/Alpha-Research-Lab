@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-import traceback
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -82,25 +82,19 @@ def get_logger() -> logging.Logger:
 
 def log_error(message: str, exc: BaseException | None = None) -> None:
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    lines = [f"[{ts}] {message}"]
     if exc is not None:
-        lines.append("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
-    block = "\n".join(lines) + "\n"
-
-    with open(ERROR_LOG, "a", encoding="utf-8") as f:
-        f.write(block)
-
-    get_logger().error(message, exc_info=exc)
+        message = f"{message} ({type(exc).__name__})"
+    with ERROR_LOG.open("a", encoding="utf-8") as f:
+        f.write(f"[{ts}] {message}\n")
+    get_logger().error(message)
 
 
 def tail_file(path: Path, lines: int = 200) -> list[str]:
-    if not path.exists():
-        return []
     try:
-        content = path.read_text(encoding="utf-8", errors="replace")
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            return [line.rstrip("\n") for line in deque(stream, maxlen=lines)]
     except OSError:
         return []
-    return content.splitlines()[-lines:]
 
 
 def _summarize_log(lines: list[str], paths: set[str]) -> list[str]:

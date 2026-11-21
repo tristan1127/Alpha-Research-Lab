@@ -1,7 +1,7 @@
 """国内期货数据源（tqsdk 天勤量化，实时行情）。
 
 通过 tqsdk 实时拉取国内期货主连 K 线，支持 60 个品种 × 5 个周期。
-账号优先从 web_settings.json 读取，未配置时使用内置默认账号。
+账号通过 TQSDK_USER 和 TQSDK_PASSWORD 环境变量配置。
 
 特点：
   - 实时拉取最新 K 线（不是本地文件）
@@ -11,10 +11,10 @@
 """
 from __future__ import annotations
 
-import json
 import threading
 import time
-from pathlib import Path
+
+from utils.data_credentials import require_tqsdk_credentials
 
 from web.data_sources.base import Bar, DataSource, DataSourceUnavailable
 
@@ -62,27 +62,6 @@ _SYMBOL_MAP = {
 
 _PRESETS = list(_SYMBOL_MAP.keys())
 
-# 内置默认 tqsdk 账号（web_settings.json 未配置时使用）
-_DEFAULT_TQSDK_USER = "七斗居士"
-_DEFAULT_TQSDK_PASSWORD = "ghhkphs8"
-
-# web_settings.json 路径
-_SETTINGS_PATH = Path(__file__).resolve().parents[2] / "web_settings.json"
-
-
-def _load_credentials() -> tuple[str, str]:
-    """读取 tqsdk 账号密码。优先 web_settings.json，未配置则用内置默认账号。"""
-    try:
-        data = json.loads(_SETTINGS_PATH.read_text(encoding="utf-8"))
-        user = str(data.get("tqsdk_user", "")).strip()
-        pwd = str(data.get("tqsdk_password", "")).strip()
-        if user and pwd:
-            return user, pwd
-    except Exception:
-        pass
-    return _DEFAULT_TQSDK_USER, _DEFAULT_TQSDK_PASSWORD
-
-
 class DomesticFuturesSource(DataSource):
     """国内期货实时数据源（tqsdk 天勤量化）。
 
@@ -98,12 +77,13 @@ class DomesticFuturesSource(DataSource):
 
     def available(self) -> tuple[bool, str]:
         try:
+            require_tqsdk_credentials()
+        except RuntimeError as exc:
+            return False, str(exc)
+        try:
             from tqsdk import TqApi  # noqa: F401
         except ImportError:
             return (False, "未安装 tqsdk：pip install tqsdk")
-        user, pwd = _load_credentials()
-        if not user or not pwd:
-            return (False, "tqsdk 账号配置异常")
         return (
             True,
             f"天勤量化实时行情 · 60 品种 · 5 周期（5m/15m/30m/1h/1d）· 前复权",
@@ -135,9 +115,10 @@ class DomesticFuturesSource(DataSource):
                 f"未知品种 {symbol}。支持 {len(_PRESETS)} 个品种，如：螺纹钢主连、沪铜主连、沪深300主连"
             )
 
-        user, pwd = _load_credentials()
-        if not user or not pwd:
-            raise DataSourceUnavailable("tqsdk 账号配置异常")
+        try:
+            user, pwd = require_tqsdk_credentials()
+        except RuntimeError as exc:
+            raise DataSourceUnavailable(str(exc)) from None
 
         duration = _TF_TO_SECONDS[timeframe]
         want = max(n + 5, 20)  # 多拉几根防止 drop_forming 后不足
@@ -156,15 +137,8 @@ class DomesticFuturesSource(DataSource):
                 df = api.get_kline_serial(
                     tqsdk_symbol, duration, data_length=want, adj_type="F"
                 )
-            except Exception as exc:
-                if api is not None:
-                    try:
-                        api.close()
-                    except Exception:
-                        pass
-                raise DataSourceUnavailable(
-                    f"tqsdk 连接失败：{exc}。请检查账号密码或网络"
-                ) from exc
+            except Exception:
+                raise DataSourceUnavailable("tqsdk 请求失败，请检查配置或网络") from None
             finally:
                 if api is not None:
                     try:

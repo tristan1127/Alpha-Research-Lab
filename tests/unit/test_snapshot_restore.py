@@ -2,7 +2,7 @@
 单元测试：坍塌快照恢复逻辑（需求 T4.1~T4.4）
 
 验证：
-- 有快照时，attention/qk_norm/norm1/norm2 层参数恢复后与快照逐元素相等
+- 有快照时，attention/norm1/norm2 层参数恢复后与快照逐元素相等
 - 有快照时，FFN 层参数在噪声扰动后与快照不同
 - 无快照时退化为全参数扰动（不抛异常）
 - AlphaEngine 初始化时 _best_snapshot 为 None
@@ -65,10 +65,7 @@ class TestAlphaEngineInit:
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestSnapshotRestoreAttentionParams:
-    """验证有快照时，attention/qk_norm/norm1/norm2 参数与快照逐元素相等（需求 T4.2, T4.3）。"""
-
-    # attention 相关关键字（这些参数在方案 A 中不加噪声）
-    FROZEN_KEYWORDS = ('attention', 'qk_norm', 'norm1', 'norm2')
+    """验证有快照时，attention/norm1/norm2 参数与快照逐元素相等（需求 T4.2, T4.3）。"""
 
     @pytest.fixture
     def model_with_snapshot(self):
@@ -97,20 +94,18 @@ class TestSnapshotRestoreAttentionParams:
                     f"参数 '{name}' 恢复后与快照不一致"
                 )
 
-    def test_qk_norm_params_match_snapshot_after_restore(self, model_with_snapshot):
-        """恢复快照后，所有含 'qk_norm' 关键字的参数应与快照逐元素相等。"""
+    def test_attention_input_projections_match_snapshot_after_restore(self, model_with_snapshot):
         model, snapshot = model_with_snapshot
+        input_projections = [name for name in snapshot if name.endswith("attention.in_proj_weight")]
+        assert input_projections
+        before_restore = model.state_dict()
+        assert all(not torch.equal(before_restore[name], snapshot[name]) for name in input_projections)
+
         _apply_snapshot_restore_with_ffn_noise(model, snapshot)
 
-        restored_sd = model.state_dict()
-        checked = 0
-        for name, snap_tensor in snapshot.items():
-            if 'qk_norm' in name:
-                assert torch.equal(restored_sd[name], snap_tensor), (
-                    f"参数 '{name}' 恢复后与快照不一致"
-                )
-                checked += 1
-        assert checked > 0, "未找到含 'qk_norm' 的参数，请检查模型结构"
+        restored = model.state_dict()
+        for name in input_projections:
+            assert torch.equal(restored[name], snapshot[name])
 
     def test_norm1_params_match_snapshot_after_restore(self, model_with_snapshot):
         """恢复快照后，所有含 'norm1' 关键字的参数应与快照逐元素相等。"""
