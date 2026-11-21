@@ -2,7 +2,7 @@
 backtest_index_best.py — 对 index 组最优因子做完整回测验证
 
 用法：
-    python backtest_index_best.py --offline
+    python legacy/backtesting/backtest_index_best.py --offline
 
 加载 strategies/best_index.json 中的因子，在 index 组 5 个品种全量历史数据上回测，
 输出：回测摘要、品种级详情、前后半段一致性诊断、资金曲线图。
@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import Config
 from data_pipeline.data_manager import MT5DataManager

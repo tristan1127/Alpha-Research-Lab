@@ -6,8 +6,8 @@ download_full_history.py — 从 MT5 下载所有品种的全量历史 H1 数据
     本脚本用 50000 根拉取（对 H1 约覆盖 2018~至今，共 8 年）。
 
 用法：
-    python download_full_history.py              # 下载 Config.SYMBOLS 里的所有品种
-    python download_full_history.py EURUSD XAUUSD   # 只下载指定品种
+    python tools/data/download_full_history.py              # 下载 Config.SYMBOLS 里的所有品种
+    python tools/data/download_full_history.py EURUSD XAUUSD   # 只下载指定品种
 
 输出：D:/K线数据/{symbol}_H1.parquet
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 from loguru import logger
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 try:
     import MetaTrader5 as mt5

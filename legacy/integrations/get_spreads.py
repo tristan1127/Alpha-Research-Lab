@@ -1,5 +1,8 @@
 """get_spreads.py — 从 MT5 实时获取各品种点差（用于回测成本）"""
-import sys; sys.path.insert(0,'.')
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import MetaTrader5 as mt5
 from config import Config
 

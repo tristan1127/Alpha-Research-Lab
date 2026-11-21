@@ -177,7 +177,7 @@ CLI、JSON、PNG、HTML 报告与 Web 指标共用会计定义。多标的组合
 | 数据与研究 CLI | `data_pipeline/parquet_manager.py`、`data_pipeline/validation.py`（新增）、`research.py`（新增）、`scripts/import_stooq_csv.py`（新增）、`scripts/make_synthetic_parquet.py` |
 | 现有 Web 指标与隔离产物路由 | `web/app.py`、`web/static/app.js`、`web/training_manager.py`、`web/progress.py`、`web/strategy_file.py`、`web/training_package.py` |
 | 新回归测试与 IC 断言修正 | `tests/unit/test_research_accounting.py`、`tests/unit/test_research_causality.py`、`tests/unit/test_research_isolation.py`、`tests/unit/test_research_web_training.py`（以上新增）、`tests/property/test_prop_engine.py` |
-| 文档与交接 | `AlphaMaster_Codex_Research_Audit_Prompt.md`（新增）、`docs/mac_research_quickstart.md`、`docs/research_audit_final_report.md`（新增）、`docs/offline_research_workflow.md`（新增）、`HANDOFF.md`（新增） |
+| 文档与交接 | [原始审计任务说明](archive/AlphaMaster_Codex_Research_Audit_Prompt.md)（新增，现已归档）、`docs/mac_research_quickstart.md`、`docs/research_audit_final_report.md`（新增）、`docs/offline_research_workflow.md`（新增）、`HANDOFF.md`（新增） |
 | 忽略本地实验产物 | `.gitignore` |
 
 审阅 `git diff --stat` 时注意它不包含未跟踪文件；应同时查看 `git status -sb`。最终 diff 汇总及本轮验收证据见下节。

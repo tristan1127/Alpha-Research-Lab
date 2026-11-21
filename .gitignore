@@ -182,3 +182,6 @@ web_settings.json
 # Binary reference material requires manual licensing/privacy review
 paper/
 docs/*.docx
+
+# Source utilities live here; market data files remain ignored.
+!/tools/data/

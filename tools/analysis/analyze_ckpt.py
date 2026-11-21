@@ -1,6 +1,8 @@
 """analyze_ckpt.py — read latest checkpoint and run backtest on best formula"""
 import sys, torch, json
-sys.path.insert(0, '.')
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import glob, os
 ckpts = sorted(glob.glob('checkpoints/ckpt_step_*.pt'))

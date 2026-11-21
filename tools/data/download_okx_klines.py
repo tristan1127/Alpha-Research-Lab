@@ -14,9 +14,9 @@ download_okx_klines.py — 从 OKX 下载主流 USDT 永续合约 K 线
     LTC HBAR AVAX UNI DOT POL SHIB NEAR ATOM TRX
 
 用法:
-    python download_okx_klines.py
-    python download_okx_klines.py --out D:\\OKX_K线数据
-    python download_okx_klines.py --resume
+    python tools/data/download_okx_klines.py
+    python tools/data/download_okx_klines.py --out D:\\OKX_K线数据
+    python tools/data/download_okx_klines.py --resume
 
 每个合约/周期会拉取 OKX 能提供的全部历史 K 线（不设条数上限）。
 """
@@ -35,7 +35,7 @@ from pathlib import Path
 import pandas as pd
 from loguru import logger
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import Config
 
@@ -294,7 +294,7 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true", help="跳过 manifest 中已完成的文件")
     args = parser.parse_args()
 
-    log_dir = Path(__file__).parent / "logs"
+    log_dir = Path(__file__).resolve().parents[2] / "logs"
     log_dir.mkdir(exist_ok=True)
     logger.add(log_dir / "okx_download.log", rotation="20 MB", encoding="utf-8")
 

@@ -72,7 +72,7 @@ python run_web.py --port 8765
 ## 项目结构
 
 ```
-AlphaMaster/
+Alpha-Research-Lab/
 ├── web/                 # FastAPI Web UI（训练 / 回测 / 实时）
 ├── model_core/          # 特征、算子、StackVM、训练引擎、回测评分
 ├── data_pipeline/       # Parquet / MT5 K 线加载与对齐
@@ -80,11 +80,19 @@ AlphaMaster/
 ├── execution/           # MT5 下单接口
 ├── backtest_viz/        # 回测引擎与图表
 ├── strategies/          # best_{symbol}.json 策略文件
-├── checkpoints/         # 训练检查点
+├── research.py          # 离线研究 CLI
 ├── run_web.py           # 启动 Web 控制台
+├── run_backtest.py      # 离线回测 CLI
 ├── train_file.py        # CLI：从单个 Parquet 训练
+├── tools/               # 独立分析、诊断、数据工具和性能检查
+├── legacy/              # 历史训练、回测和集成脚本
+├── scripts/             # 现有工作流及开发辅助脚本
+├── tests/               # 自动测试
+├── docs/                # 现行文档与历史归档
 └── requirements.txt
 ```
+
+迁移路径、保留在根目录的历史脚本和验证结果见 [仓库结构说明](docs/repository_structure.md)。
 
 ---
 

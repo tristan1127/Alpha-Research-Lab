@@ -7,11 +7,12 @@ find_aligned_symbols.py — 找出与核心品种时间对齐良好的截面特�
 3. 结果写到 strategies/aligned_symbols.json
 """
 import sys, json
-sys.path.insert(0, '.')
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import MetaTrader5 as mt5
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 from data_pipeline.kline_cache import KlineCache
 
 OUT = Path("strategies/aligned_symbols.json")
