@@ -1,176 +1,106 @@
-# AlphaMaster
+# Alpha Research Lab
 
-基于深度神经网络强化学习的量化因子挖掘中心：从 Parquet / MT5 K 线自动搜索可解释因子公式，支持 Web 端训练、回测与实时信号分析。
+Alpha Research Lab is an offline research toolkit for discovering and evaluating interpretable quantitative factors. A Transformer searches over formula tokens, a stack machine evaluates those formulas on OHLCV features, and a separate account simulator reports their performance under explicit timing and cost assumptions.
 
-**QQ 交流群：922829084**
+## Capabilities
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+- Validate one instrument at a time from local Parquet. Import an existing daily Stooq CSV or generate synthetic bars for setup checks.
+- Search for factor formulas with AlphaGPT and replay the selected formula with StackVM. Frozen strategies record the token vocabulary version.
+- Evaluate a strategy against buy-and-hold, 20-bar long-or-cash momentum, and cash in separate accounts. Research reports include equity, drawdown, returns, risk metrics, and trading costs.
+- Inspect development runs, strategy files, and backtest reports in a local FastAPI console.
 
-![Web 控制台总览](docs/images/00_hero.png)
+## Architecture
 
-仓库地址：[github.com/rosemarycox5334-debug/AlphaMaster](https://github.com/rosemarycox5334-debug/AlphaMaster)
-
----
-
-## 它做什么
-
-AlphaMaster 把「挖因子」做成一条可操作的流水线：
-
-1. **训练**：用强化学习在特征 + 算子空间里搜索公式，按验证集表现选优
-2. **回测**：用 `tanh(因子)` 连续仓位在历史行情上模拟交易，看资金曲线与绩效
-3. **实时分析**：按周期收盘后重算信号，展示方向与把握；方向转折可推飞书提醒
-
-公式以 token 序列保存（如 `strategies/best_BTCUSDT.json`），可用 StackVM 解释执行，训练 / 回测 / 实时共用同一套信号逻辑。
-
----
-
-## Web 控制台（推荐入口）
-
-```bash
-pip install -r requirements.txt
-python run_web.py --port 8765
+```mermaid
+flowchart LR
+    bars["Local OHLCV"] --> split["Validate and split"]
+    split --> dev["Development data"]
+    split --> holdout["Sealed Final Holdout"]
+    dev --> search["Causal features, AlphaGPT search, StackVM"]
+    search --> frozen["Frozen formula selected on Validation"]
+    frozen --> report["Cash and units backtest"]
+    dev -->|Validation and past context| report
+    holdout -->|Explicit final evaluation| report
 ```
 
-浏览器打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。界面分三步：
+[`research.py`](research.py) orchestrates the protocol. [`data_pipeline/`](data_pipeline/) validates input schema and time order. [`model_core/`](model_core/) builds features, proposes token sequences, and executes formulas. [`backtest_viz/`](backtest_viz/) models the account.
 
-| 步骤 | 作用 |
-|------|------|
-| **01 模型训练** | 选 Parquet、开始 / 重新训练、看曲线与日志、导出策略与检查点 |
-| **02 策略回测** | 选策略 JSON，设手续费 / 滑点，看绩效与资金曲线 |
-| **03 实时分析** | 多数据源监控，收盘后更新信号；可选飞书转折提醒 |
+Signals formed at close `t` are executed at open `t+1`. Equity is cash plus the value of units at each open. The account charges commission and modeled slippage on traded notional and closes the position at the last execution open. The training reward is a separate approximate log P&L objective.
 
-### 模型训练
+## Research Integrity
 
-![训练页](docs/images/01_train.png)
+| Partition | Role |
+| --- | --- |
+| **Train** | The earlier portion of development data. It drives the search reward, gradients, and replay. |
+| **Validation** | The later development interval, separated by a 20-bar purge under the default protocol. It is used for candidate selection and development reporting, so it remains exposed to selection bias. |
+| **Final Holdout** | A separately stored partition at or after a declared date. Training and Validation reporting neither open nor hash it. |
 
-- Parquet 命名：`{品种}_{周期}.parquet`，例如 `BTCUSDT_H1.parquet`、`XAUUSD_H1.parquet`
-- **开始训练**：有检查点则断点续训
-- **重新训练**：清除检查点从头搜索；已有更优策略作为分数下限，不会被弱结果覆盖
-- 展示最优分数、验证分数、训练曲线与最优公式；可选 AI 分析当前训练情况
+The split records source and partition hashes, boundaries, and cost and shorting assumptions. Training records the Git commit, code hash, seed, configuration, vocabulary version, and frozen strategy.
 
-### 策略回测
+Explicit final evaluation verifies the frozen artifacts and writes a one-time receipt before opening the holdout. Earlier bars provide feature context. The final report scores only the holdout execution interval. The receipt blocks retries and further development for the same experiment. This guard cannot establish that the data was never used elsewhere.
 
-![回测页](docs/images/02_backtest.png)
+The SPY history discussed in the [research audit](docs/research_audit_final_report.md) was already exposed in an earlier demo. The audit records the split without claiming an independent out-of-sample result.
 
-- 仓位：`position = tanh(factor)`，信号越强仓位越大
-- 成本：手续费 + 滑点（默认约 0.02% / 0.01%）
-- 输出：总收益、夏普、索提诺、盈亏比、滚动夏普与资金曲线
+## Getting Started
 
-![资金曲线示例](docs/images/04_equity.png)
+Use a Git checkout, Python 3.10 or later, and a virtual environment. Python 3.11 was used for the audit. From the repository root:
 
-### 实时分析
-
-![实时分析页](docs/images/03_realtime.png)
-
-- 数据源：MT5 / OKX 等（以界面可用源为准）
-- **只在当前周期 K 线收盘后**重新判断；未收盘 bar 不参与信号
-- 卡片展示方向（看涨 / 看跌 / 不确定）与把握程度
-- 可选飞书 Webhook：仅在方向转折时推送文字提醒
-
----
-
-## 项目结构
-
-```
-Alpha-Research-Lab/
-├── web/                 # FastAPI Web UI（训练 / 回测 / 实时）
-├── model_core/          # 特征、算子、StackVM、训练引擎、回测评分
-├── data_pipeline/       # Parquet / MT5 K 线加载与对齐
-├── strategy_manager/    # 实盘信号与仓位逻辑（与回测口径一致）
-├── execution/           # MT5 下单接口
-├── backtest_viz/        # 回测引擎与图表
-├── strategies/          # best_{symbol}.json 策略文件
-├── research.py          # 离线研究 CLI
-├── run_web.py           # 启动 Web 控制台
-├── run_backtest.py      # 离线回测 CLI
-├── train_file.py        # CLI：从单个 Parquet 训练
-├── tools/               # 独立分析、诊断、数据工具和性能检查
-├── legacy/              # 历史训练、回测和集成脚本
-├── scripts/             # 现有工作流及开发辅助脚本
-├── tests/               # 自动测试
-├── docs/                # 现行文档与历史归档
-└── requirements.txt
+```sh
+python -m venv .venv
 ```
 
-迁移路径、保留在根目录的历史脚本和验证结果见 [仓库结构说明](docs/repository_structure.md)。
+Activate it with `source .venv/bin/activate` on macOS or Linux, or `\.venv\Scripts\Activate.ps1` in Windows PowerShell. For local research or the Web console, install the packages listed in [`requirements-research-macos.txt`](requirements-research-macos.txt) into that environment. The list leaves out MetaTrader5 and optional live data integrations.
 
----
+The broader [`requirements.txt`](requirements.txt) includes platform-specific and online integrations, including Windows-only MetaTrader5. Use it only for a compatible environment that needs those integrations.
 
-## 环境要求
+With the dependencies available, `python research.py --help` lists the research commands without starting a run.
 
-- Python **3.10+**（建议 3.11）
-- PyTorch、pandas、FastAPI、uvicorn 等（见 `requirements.txt`）
-- 可选：MetaTrader 5 终端（实时 MT5 源 / 实盘相关脚本）
-- 复制 `.env.example` 为 `.env` 填写 MT5 等凭证（`.env` 已 gitignore）
+## Research Workflow
 
-```bash
-python -m pip install -r requirements.txt
-# TradingView 若上面 git 行失败，可单独装：
-# python -m pip install git+https://github.com/rongardF/tvdatafeed.git
+For your own data, supply `{SYMBOL}_{TIMEFRAME}.parquet` with `time` in Unix seconds, `open`, `high`, `low`, `close`, and `volume` or `tick_volume`. Timestamps must be strictly increasing. The [Stooq importer](scripts/import_stooq_csv.py) converts an existing local daily CSV and records source metadata without downloading data.
+
+The following example generates and splits **synthetic data** in a new temporary directory. It exercises input validation and partition creation without running training or backtests.
+
+```sh
+demo_dir="$(mktemp -d)"
+python scripts/make_synthetic_parquet.py --output "$demo_dir/DEMO_H1.parquet" --bars 2000
+python research.py split --data-file "$demo_dir/DEMO_H1.parquet" \
+  --experiment "$demo_dir/experiment" --holdout-start 2023-03-01
 ```
 
----
+For a planned research run, `research.py train` requires a fresh experiment run and an explicit `--from-scratch`. After training, `research.py validate` scores the frozen strategy only on the fixed Validation interval. `research.py evaluate` requires `--final-evaluate` and is reserved for a predeclared final assessment. See the [offline workflow](docs/offline_research_workflow.md) for protocol details and historical examples.
 
-## 常用命令
+[`run_backtest.py`](run_backtest.py) is the ordinary offline backtest CLI. It uses local Parquet and a strategy JSON and can score the supplied development interval. Use `research.py validate` when you need the protocol's fixed Validation window.
 
-```bash
-# Web 控制台
-python run_web.py --port 8765
+## Web Interface
 
-# CLI 训练（自动续训；加 --from-scratch 则重新训练）
-python train_file.py --data-file D:\K线数据\BTCUSDT_H1.parquet
-python train_file.py --data-file D:\K线数据\BTCUSDT_H1.parquet --from-scratch
+[`run_web.py`](run_web.py) listens only on loopback. On a fresh checkout with no saved realtime watches, start it with `python run_web.py --host 127.0.0.1 --port 8765` and open [localhost:8765](http://127.0.0.1:8765). Existing installations can restore saved watches at startup. Check that the watch list is empty before using the console offline.
+
+The console offers Parquet and strategy file pickers, development training progress, strategy import and export, and offline backtest charts. Web training uses [`train_file.py`](train_file.py) in a fresh `research_runs/web/` run directory with at most 20 steps and batch size 32. Use `research.py` to create the receipts required by the formal evaluation protocol. The realtime panels are outside the audited offline workflow.
+
+## Repository Structure
+
+| Path | Purpose |
+| --- | --- |
+| [`research.py`](research.py), [`config.py`](config.py) | Offline experiment CLI and shared configuration |
+| [`model_core/`](model_core/), [`data_pipeline/`](data_pipeline/), [`backtest_viz/`](backtest_viz/) | Formula search and execution, data processing, and account simulation |
+| [`web/`](web/), [`run_web.py`](run_web.py) | Local console and launcher |
+| [`scripts/`](scripts/), [`tools/`](tools/), [`tests/`](tests/) | Workflow helpers, research utilities, and automated tests |
+| [`legacy/`](legacy/), [`strategy_manager/`](strategy_manager/), [`execution/`](execution/) | Historical workflows and execution infrastructure outside the default offline workflow |
+| [`docs/`](docs/) | Workflow, audit, and [repository organization](docs/repository_structure.md) |
+
+## Testing and Limitations
+
+The safe test run on `cb6fa41` recorded **328 passed, 19 failed, and 3 deselected**. The excluded tests run synthetic training or final evaluation. The [audit report](docs/research_audit_final_report.md) documents the known failures, including stale assertions, fixtures, and legacy configuration metadata. Use explicit test paths because `scripts/` also contains manual integration scripts.
+
+```sh
+python -m pytest -q --noconftest tests/unit/test_file_dialog.py tests/unit/test_run_web.py
 ```
 
-策略输出默认在 `strategies/best_{symbol}.json`。
+Synthetic data tests verify mechanics only. Validation results are subject to selection bias. Price adjustment and corporate actions are unverified unless checked against the source. The account simulator models execution at observed opens with a notional cost charge. It omits order book effects, borrow and financing costs, and dividend cash flows. Research outputs do not establish live trading readiness.
 
----
+## License and Attribution
 
-## 信号口径（训练 / 回测 / 实时一致）
+Alpha Research Lab is independently maintained and derived from [AlphaMaster](https://github.com/rosemarycox5334-debug/AlphaMaster). The original formula-discovery architecture and upstream code are credited to the original AlphaMaster contributors.
 
-- 因子经 StackVM 算出标量序列
-- `position = tanh(factor)` ∈ (-1, 1)
-- `|position|` 小于阈值时视为无信号（观望）
-- 实时侧只用**已收盘** K 线，避免盘中抖动与回测不一致
-
----
-
-## 截图更新
-
-仓库内展示图由当前 Web UI 截取，可用：
-
-```bash
-python scripts/capture_readme_shots.py
-```
-
-（需本机已启动 `python run_web.py --port 8765`，并已安装 Playwright + Chromium。）
-
----
-
-## License
-
-本项目采用 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)。
-修改、分发或通过网络提供服务时，须按相同协议公开对应源代码。
-
----
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=rosemarycox5334-debug/AlphaMaster&type=date&legend=top-left)](https://www.star-history.com/#rosemarycox5334-debug/AlphaMaster&type=date&legend=top-left)
-
-## Attribution and Research Scope
-
-Alpha Research Lab is an independently maintained research project
-derived from [AlphaMaster](https://github.com/rosemarycox5334-debug/AlphaMaster).
-
-The original formula-discovery architecture and upstream code are
-credited to the original AlphaMaster contributors.
-
-This project retains the original GNU AGPL v3 license and notices.
-
-Research changes include backtest accounting, data validation,
-experiment isolation and reproducibility tooling, with AI-assisted
-implementation and review.
-
-Published development-set results are not unbiased out-of-sample
-performance and do not establish live-trading readiness.
+The project retains the original [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) and notices. Research changes include backtest accounting, data validation, experiment isolation, and reproducibility tooling, with AI-assisted implementation and review.
