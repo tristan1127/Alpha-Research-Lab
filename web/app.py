@@ -341,7 +341,7 @@ def api_get_settings() -> dict[str, Any]:
 
 
 @app.put("/api/settings")
-def api_put_settings(req: SettingsRequest) -> dict[str, Any]:
+def api_put_settings(req: SettingsRequest, redact: bool = False) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     if req.last_data_file is not None:
         payload["last_data_file"] = req.last_data_file
@@ -364,11 +364,13 @@ def api_put_settings(req: SettingsRequest) -> dict[str, Any]:
     saved = save_settings(payload)
     if req.debug_mode is not None:
         set_debug_mode(req.debug_mode)
+    if redact:
+        return {"ok": True, "debug_mode": bool(saved.get("debug_mode"))}
     return {"ok": True, **saved}
 
 
 @app.get("/api/config")
-def api_config() -> dict[str, Any]:
+def api_config(redact: bool = False) -> dict[str, Any]:
     settings = load_settings()
     data_file = settings.get("last_data_file") or ""
     file_info = None
@@ -395,7 +397,10 @@ def api_config() -> dict[str, Any]:
         "strategy_file": strat_ctx["strategy_file"],
         "debug_mode": load_settings().get("debug_mode", False),
         "ai_provider": settings.get("ai_provider", "deepseek"),
-        "ai_api_key": settings.get("ai_api_key", ""),
+        **(
+            {"has_ai_api_key": bool(settings.get("ai_api_key"))}
+            if redact else {"ai_api_key": settings.get("ai_api_key", "")}
+        ),
         "ai_base_url": settings.get("ai_base_url", "https://api.deepseek.com"),
         "ai_model": settings.get("ai_model", "deepseek-v4-flash"),
         "bt_commission_pct": settings.get("bt_commission_pct", 0.02),
@@ -1073,8 +1078,10 @@ def api_realtime_stop() -> dict[str, Any]:
 
 
 @app.get("/api/realtime/feishu")
-def api_realtime_feishu_get() -> dict[str, Any]:
+def api_realtime_feishu_get(redact: bool = False) -> dict[str, Any]:
     s = load_settings()
+    if redact:
+        return {"enabled": bool(s.get("feishu_enabled"))}
     return {
         "enabled": bool(s.get("feishu_enabled")),
         "webhook_url": s.get("feishu_webhook_url") or "",
@@ -1083,7 +1090,7 @@ def api_realtime_feishu_get() -> dict[str, Any]:
 
 
 @app.put("/api/realtime/feishu")
-def api_realtime_feishu_put(req: FeishuSettingsRequest) -> dict[str, Any]:
+def api_realtime_feishu_put(req: FeishuSettingsRequest, redact: bool = False) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     if req.enabled is not None:
         payload["feishu_enabled"] = bool(req.enabled)
@@ -1092,6 +1099,8 @@ def api_realtime_feishu_put(req: FeishuSettingsRequest) -> dict[str, Any]:
     if req.secret is not None:
         payload["feishu_secret"] = req.secret
     saved = save_settings(payload)
+    if redact:
+        return {"ok": True, "enabled": bool(saved.get("feishu_enabled"))}
     return {
         "ok": True,
         "enabled": bool(saved.get("feishu_enabled")),
