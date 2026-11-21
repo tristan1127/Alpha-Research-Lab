@@ -1,12 +1,36 @@
 """Native file picker for local training UI.
 
-Windows 优先走 comdlg32.GetOpenFileNameW（不依赖 tkinter/Tcl/Tk），
-其它平台或 Win32 失败时再回退到 tkinter。
+macOS 在 osascript 子进程中打开对话框。Windows 优先使用 comdlg32，
+失败时回退到 tkinter。其它平台使用 tkinter。
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 from typing import Sequence
+
+
+def _pick_with_osascript(title: str) -> str | None:
+    script = """on run argv
+    try
+        set selectedFile to choose file with prompt (item 1 of argv)
+        return POSIX path of selectedFile
+    on error number -128
+        return ""
+    end try
+end run"""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/osascript", "-e", script, "--", title],
+            capture_output=True,
+            check=True,
+        )
+    except OSError as exc:
+        raise RuntimeError("无法启动 macOS 文件选择器") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError("macOS 文件选择器运行失败") from exc
+    # Remove only osascript's output terminator. Whitespace can be part of a path.
+    return result.stdout.decode("utf-8").removesuffix("\n") or None
 
 
 def _pick_with_win32(
@@ -113,6 +137,9 @@ def _pick_open_file(
     title: str,
     filetypes: Sequence[tuple[str, str]],
 ) -> str | None:
+    if sys.platform == "darwin":
+        # AppKit windows cannot be created by the Web request worker thread.
+        return _pick_with_osascript(title)
     if sys.platform == "win32":
         try:
             return _pick_with_win32(title, filetypes)
