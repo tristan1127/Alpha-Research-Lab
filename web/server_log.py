@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,11 @@ ERROR_LOG = LOG_DIR / "web_errors.log"
 
 _logger: logging.Logger | None = None
 _debug_mode: bool = False
+_LOG_RECORD = re.compile(
+    r"(?P<prefix>\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\]|"
+    r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \[(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\]) (?P<message>.*)"
+)
+_HTTP_RECORD = re.compile(r"(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) (\S+) (?:-> (?:HTTP )?|HTTP )([1-5]\d\d)(?=[: ]|$)")
 
 
 def is_debug_mode() -> bool:
@@ -97,14 +103,33 @@ def tail_file(path: Path, lines: int = 200) -> list[str]:
     return content.splitlines()[-lines:]
 
 
-def debug_snapshot(lines: int = 200) -> dict:
+def _summarize_log(lines: list[str], paths: set[str]) -> list[str]:
+    # Allowlist fields at the API boundary. Free-form messages and traceback
+    # continuations can contain credentials in formats we cannot predict.
+    summaries = []
+    for line in lines:
+        record = _LOG_RECORD.fullmatch(line)
+        if not record:
+            continue
+        prefix, message = record.group("prefix", "message")
+        request = _HTTP_RECORD.match(message)
+        if request:
+            method, path, status = request.groups()
+            target = f" {path}" if path in paths else ""
+            summaries.append(f"{prefix} {method}{target} → HTTP {status}")
+        else:
+            summaries.append(f"{prefix} …")
+    return summaries
+
+
+def debug_snapshot(lines: int, paths: set[str]) -> dict:
     server_tail: list[str] = []
     if is_debug_mode():
-        server_tail = tail_file(SERVER_LOG, lines)
+        server_tail = _summarize_log(tail_file(SERVER_LOG, lines), paths)
     return {
         "debug_mode": is_debug_mode(),
         "server_log": str(SERVER_LOG),
         "error_log": str(ERROR_LOG),
         "server_tail": server_tail,
-        "error_tail": tail_file(ERROR_LOG, lines),
+        "error_tail": _summarize_log(tail_file(ERROR_LOG, lines), paths),
     }

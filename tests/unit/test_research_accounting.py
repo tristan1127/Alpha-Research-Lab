@@ -150,7 +150,7 @@ def test_baselines_and_json_are_account_equity(tmp_path):
     assert output["symbols"]["TEST"]["sortino"] == pytest.approx(r.sortino)
 
 
-def test_web_serves_equity_and_drawdown_without_changing_layout(tmp_path, monkeypatch):
+def test_web_serves_equity_and_drawdown(tmp_path, monkeypatch):
     import asyncio
     from urllib.parse import urlsplit
     import web.app as web
@@ -181,8 +181,11 @@ def test_web_serves_equity_and_drawdown_without_changing_layout(tmp_path, monkey
         assert messages[0]["status"] == 200
         return b"".join(m.get("body", b"") for m in messages)
 
-    assert b"<html" in asyncio.run(get("/"))
-    assert b"Max Drawdown" in asyncio.run(get("/static/app.js"))
+    index = asyncio.run(get("/"))
+    assert b'/static/i18n.js' in index
+    assert b'data-chart="drawdown"' in index
+    catalog = asyncio.run(get("/static/i18n.js"))
+    assert '"metric.drawdown": ["最大回撤", "Max drawdown"]'.encode() in catalog
     result = json.loads(asyncio.run(get("/api/backtest/report?symbol=TEST")))
     assert result["report"]["portfolio"]["max_drawdown"] == .2
     result = json.loads(asyncio.run(get("/api/backtest/equity?symbol=TEST")))

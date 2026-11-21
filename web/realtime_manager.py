@@ -222,8 +222,7 @@ class RealtimeManager:
                 )
             except Exception:
                 continue
-        if self._tasks:
-            self._ensure_thread()
+        # Restore watch configuration at startup. The UI starts the worker explicitly.
 
     def _persist(self) -> None:
         save_settings({"realtime_watches": [t.persist_dict() for t in self._tasks.values()]})
@@ -335,7 +334,7 @@ class RealtimeManager:
         self._running = False
 
     def _loop(self) -> None:
-        while self._running:
+        while self._running and self._thread is threading.current_thread():
             try:
                 self._tick()
             except Exception:
