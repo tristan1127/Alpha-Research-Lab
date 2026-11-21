@@ -2,7 +2,7 @@
 backtest_current.py — 对已训练的 forex 组因子做完整回测分析
 
 用法：
-    python backtest_current.py --offline
+    python legacy/backtesting/backtest_current.py --offline
 
 加载 strategies/best_forex*.json 中的因子，在 EURUSD + USDJPY 全量历史数据上回测，
 输出：对比表、品种级详情、过拟合诊断、资金曲线图。
@@ -17,14 +17,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import Config
 from data_pipeline.data_manager import MT5DataManager
 from data_pipeline.fetcher import MT5DataFetcher
 from model_core.vocab import FORMULA_VOCAB, VOCAB_VERSION
 from model_core.features import MT5FeatureEngineer
-from backtest_elite import backtest_one, decode, calc_sharpe, calc_sortino, calc_mdd, calc_ic
+from legacy.backtesting.backtest_elite import backtest_one, decode, calc_sharpe, calc_sortino, calc_mdd, calc_ic
 
 _H1_PER_YEAR = 6240
 OUTPUT_DIR = "backtest_output"

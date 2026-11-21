@@ -27,12 +27,6 @@ from strategy_manager.signal import compute_target_positions_stateless
 _H1_PER_YEAR = 6240
 OUTPUT_DIR = "backtest_output"
 
-GROUP_CONFIG = {
-    "forex":       {"symbols": Config.SYMBOL_GROUPS["forex"],       "cost_rate": 0.00015},
-    "metals_comm": {"symbols": Config.SYMBOL_GROUPS["metals_comm"], "cost_rate": 0.00025},
-    "index":       {"symbols": Config.SYMBOL_GROUPS["index"],       "cost_rate": 0.00030},
-}
-
 
 def decode(toks):
     names = FORMULA_VOCAB.token_names
@@ -646,6 +640,14 @@ def run_group(group_name, group_cfg, fetcher):
 
 
 def main():
+    if "metals_comm" not in Config.SYMBOL_GROUPS:
+        raise SystemExit("历史回测需要原有 metals_comm 品种组；当前配置未定义该组，已停止。")
+    group_config = {
+        "forex":       {"symbols": Config.SYMBOL_GROUPS["forex"],       "cost_rate": 0.00015},
+        "metals_comm": {"symbols": Config.SYMBOL_GROUPS["metals_comm"], "cost_rate": 0.00025},
+        "index":       {"symbols": Config.SYMBOL_GROUPS["index"],       "cost_rate": 0.00030},
+    }
+
     offline = "--offline" in sys.argv
 
     # Update metals_comm strategy from latest checkpoint
@@ -674,7 +676,7 @@ def main():
 
     all_results = {}
     with MT5DataFetcher(offline=offline) as fetcher:
-        for gname, gcfg in GROUP_CONFIG.items():
+        for gname, gcfg in group_config.items():
             r = run_group(gname, gcfg, fetcher)
             if r:
                 all_results[gname] = r

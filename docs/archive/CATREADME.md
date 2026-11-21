@@ -10,7 +10,7 @@ AlphaGPT MT5 仓库速读
 - strategy_manager/：实盘策略执行。信号生成、风控、持仓管理
 - execution/：MT5 下单与报价（MT5Trader、MT5PriceFeed）
 - backtest_viz/：回测图表与报告
-- paper/、lord/、times.py：研究材料或独立实验脚本（不直接参与主流程）
+- paper/、lord/、`legacy/training/times.py`：研究材料或独立实验脚本（不直接参与主流程）
 
 主流程（从数据到实盘）
 1) data_pipeline 从 MT5 或本地缓存加载 H1 OHLCV

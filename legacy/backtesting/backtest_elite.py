@@ -2,14 +2,14 @@
 backtest_elite.py — 对 elite pool 中的最优因子批量回测，发现问题
 
 用法：
-    python backtest_elite.py --offline
+    python legacy/backtesting/backtest_elite.py --offline
 """
 import sys, json, math
 from pathlib import Path
 import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import Config
 from data_pipeline.data_manager import MT5DataManager

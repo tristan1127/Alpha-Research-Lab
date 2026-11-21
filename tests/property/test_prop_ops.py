@@ -28,8 +28,8 @@ from hypothesis import strategies as st
 
 from model_core.ops import _ts_rank, _ts_corr_10, _ts_mean, _ts_std, OPS_CONFIG
 
-# ── All 10 new temporal operators from OPS_CONFIG (indices 12–21) ─────────────
-_TS_OPS = OPS_CONFIG[12:]  # list of (name, fn, arity)
+# Includes temporal and other operators added after the original 12.
+_TS_OPS = OPS_CONFIG[12:]
 
 # ── Strategies ────────────────────────────────────────────────────────────────
 
@@ -226,10 +226,7 @@ def test_all_ts_ops_no_nan_inf_random(N: int, T: int) -> None:
     y = _randn_tensor(N, T)
 
     for name, fn, arity in _TS_OPS:
-        if arity == 1:
-            out = fn(x)
-        else:  # arity == 2 (TS_CORR_10)
-            out = fn(x, y)
+        out = fn(*(x, y, x)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found in output (random input, N={N}, T={T})"
@@ -254,10 +251,7 @@ def test_all_ts_ops_no_nan_inf_zeros(N: int, T: int) -> None:
     y = torch.zeros(N, T)
 
     for name, fn, arity in _TS_OPS:
-        if arity == 1:
-            out = fn(x)
-        else:
-            out = fn(x, y)
+        out = fn(*(x, y, x)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found with zero input (N={N}, T={T})"
@@ -282,10 +276,7 @@ def test_all_ts_ops_no_nan_inf_large_values(N: int, T: int) -> None:
     y = torch.full((N, T), -1e8)
 
     for name, fn, arity in _TS_OPS:
-        if arity == 1:
-            out = fn(x)
-        else:
-            out = fn(x, y)
+        out = fn(*(x, y, x)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found with large-value input (N={N}, T={T})"
@@ -317,10 +308,7 @@ def test_all_ts_ops_no_nan_inf_constant_input(N: int, T: int, const_val: float) 
     y = torch.full((N, T), const_val + 1.0)  # distinct constant for TS_CORR_10
 
     for name, fn, arity in _TS_OPS:
-        if arity == 1:
-            out = fn(x)
-        else:
-            out = fn(x, y)
+        out = fn(*(x, y, x)[:arity])
 
         assert not torch.isnan(out).any(), (
             f"{name}: NaN found with constant input (val={const_val:.3g}, N={N}, T={T})"

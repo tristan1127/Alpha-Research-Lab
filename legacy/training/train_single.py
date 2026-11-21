@@ -2,7 +2,7 @@
 train_single.py — 单品种训练入口
 
 用法:
-    python train_single.py XAUUSD [--offline]
+    python legacy/training/train_single.py XAUUSD [--offline]
 
 每个品种独立训练，checkpoint: checkpoints/ckpt_{symbol}_step_{N}.pt
 训练完成后保存策略: strategies/best_{symbol}.json
@@ -10,7 +10,7 @@ train_single.py — 单品种训练入口
 import sys, time, pathlib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import Config
 from data_pipeline.fetcher import MT5DataFetcher
@@ -135,7 +135,7 @@ if __name__ == "__main__":
     ModelConfig.REWARD_MODE = mode
 
     if not syms:
-        print("用法: python train_single.py <SYMBOL> [--cache-dir PATH] [--mode ftmo]")
+        print("用法: python legacy/training/train_single.py <SYMBOL> [--cache-dir PATH] [--mode ftmo]")
         print(f"可选品种: {Config.TRAINABLE_SYMBOLS}")
         sys.exit(1)
 

@@ -5,9 +5,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.distributions import Categorical
 import os
+import sys
+from pathlib import Path
 import math
 from tqdm import tqdm
 import matplotlib.pyplot as plt
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from utils.data_credentials import require_tushare_token
 
@@ -23,7 +27,6 @@ COST_RATE = 0.0005         # 双边万一 (ETF/IC期货费率较低)，设为万
 
 DATA_CACHE_PATH = 'data_cache_final.parquet' # 缓存文件，如果修改配置需要重命名
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-torch.set_float32_matmul_precision('high')
 
 @torch.jit.script
 def _ts_delay(x: torch.Tensor, d: int) -> torch.Tensor:
@@ -470,6 +473,7 @@ def final_reality_check(miner, engine):
     print("📈 Chart saved to 'strategy_performance.png'")
 
 if __name__ == "__main__":
+    torch.set_float32_matmul_precision("high")
     eng = DataEngine()
     eng.load()
     miner = DeepQuantMiner(eng)

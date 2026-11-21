@@ -2,15 +2,15 @@
 train_all.py — 批量单品种训练
 
 按 TRAINABLE_SYMBOLS 顺序逐一训练所有品种。
-用法: python train_all.py --offline
+用法: python legacy/training/train_all.py --offline
 """
 import sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import Config
 from data_pipeline.fetcher import MT5DataFetcher
-from train_single import train_single
+from legacy.training.train_single import train_single
 
 
 def main():

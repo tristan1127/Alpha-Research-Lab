@@ -5,33 +5,39 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from model_core.vocab import FORMULA_VOCAB, VOCAB_VERSION
 
-ckpts = sorted(Path('checkpoints').glob('ckpt_metals_comm_step_*.pt'))
-if not ckpts:
-    print("无 metals_comm checkpoint"); sys.exit(1)
 
-latest = ckpts[-1]
-ckpt = torch.load(latest, map_location='cpu', weights_only=False)
+def main():
+    ckpts = sorted(Path('checkpoints').glob('ckpt_metals_comm_step_*.pt'))
+    if not ckpts:
+        print("无 metals_comm checkpoint"); sys.exit(1)
 
-formula = ckpt['best_formula']
-score = float(ckpt['best_score'])
-step = int(ckpt['step'])
+    latest = ckpts[-1]
+    ckpt = torch.load(latest, map_location='cpu', weights_only=False)
 
-out = {
-    "group": "metals_comm",
-    "symbol_group": "metals_comm",
-    "vocab_version": VOCAB_VERSION,
-    "formula": formula,
-    "best_score": score,
-    "step": step,
-    "saved_at": str(Path(__file__).parent),
-    "mode": "ftmo"
-}
+    formula = ckpt['best_formula']
+    score = float(ckpt['best_score'])
+    step = int(ckpt['step'])
 
-out_path = Path('strategies/best_metals_comm.json')
-with open(out_path, 'w') as f:
-    json.dump(out, f, indent=2)
+    out = {
+        "group": "metals_comm",
+        "symbol_group": "metals_comm",
+        "vocab_version": VOCAB_VERSION,
+        "formula": formula,
+        "best_score": score,
+        "step": step,
+        "saved_at": str(Path(__file__).parent),
+        "mode": "ftmo"
+    }
 
-readable = " -> ".join(FORMULA_VOCAB.token_names[t] for t in formula)
-print(f"已保存: {out_path}")
-print(f"  step={step}  score={score:.4f}")
-print(f"  {readable}")
+    out_path = Path('strategies/best_metals_comm.json')
+    with open(out_path, 'w') as f:
+        json.dump(out, f, indent=2)
+
+    readable = " -> ".join(FORMULA_VOCAB.token_names[t] for t in formula)
+    print(f"已保存: {out_path}")
+    print(f"  step={step}  score={score:.4f}")
+    print(f"  {readable}")
+
+
+if __name__ == "__main__":
+    main()

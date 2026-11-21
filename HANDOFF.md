@@ -1,7 +1,7 @@
 # Alpha Research Lab handoff — 2026-11-21
 
-- Branch `refactor/v2-foundation`, based on `42baf41`. Phase 1 organizes 37 Python files into `tools/` and `legacy/` and archives 5 historical notes in `docs/archive/`. The [structure report](docs/repository_structure.md) maps every root Python file and explains why 31 remain.
-- The four research and Web entry points, protocol source hash inputs, core packages, license and attribution are preserved. Local research artifacts were checked by metadata only. No training, external accounts, real Final Holdout or trading were used in verification.
-- Safe pytest scope before and after: **317 passed, 19 failed, 3 deselected, 2 warnings**. Same failing IDs and normalized messages. CLI behavior matched baseline. FastAPI home and three static assets returned HTTP 200 without startup or business endpoints.
-- Debt: old Windows paths and unsafe import side effects, two legacy backtests with a missing `metals_comm` group, and suspected committed TqSdk/Tushare credentials. See the report for affected paths and the exact test selection.
-- Stop at the local commit for manual review. README v2 and Liquid Glass Web UI are later phases.
+- Branch `chore/legacy-security-cleanup` starts at `cb6fa416f111` on `main`. Two local commits separate credential cleanup from legacy migration and test fixes. Phase 2 moved 13 root scripts and retained 18 with documented reasons. [Structure and verification](docs/repository_structure.md)
+- TqSdk now requires `TQSDK_USER` and `TQSDK_PASSWORD`. Tushare requires `TUSHARE_TOKEN` for uncached data. Rotate both services manually because six earlier commits contain the old values. [Redacted risk report](docs/security_credentials.md)
+- Safe suite: 328 passed / 19 failed → 339 passed / 13 failed. Three training or synthetic final-evaluation tests stayed deselected. No new failures. Eleven macOS picker tests, 17 CLI checks, 22 imports and isolated Web startup passed.
+- Research math, experiment protocol, licenses, local settings and protected artifacts were preserved. Pending work is manual review and credential rotation. Keep legacy Windows paths and the old metals group diagnosis as documented.
+- Historical records: [Phase 1 structure and baseline](docs/archive/repository_structure_phase1.md) and [Quant Research Audit](docs/research_audit_final_report.md).

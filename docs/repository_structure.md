@@ -1,25 +1,19 @@
-# Repository Structure Cleanup
+# Alpha Research Lab 仓库结构
 
-第一阶段在 `refactor/v2-foundation` 上整理了 37 个 Python 文件和 5 篇历史文档。根目录的 Python 文件由 68 个减至 31 个。对照起点是 `42baf41c84952015f3040dd78b0e5cc5df8a2301`。
+Phase 2 从 `main` 的 `cb6fa416f111` 开始。基线包含 Phase 1 和 macOS 文件选择器修复。本轮迁移 13 个 Python 文件，根目录由 31 个 Python 文件减至 18 个。历史迁移见[第一阶段报告](archive/repository_structure_phase1.md)，研究口径及验收见[量化研究审计](research_audit_final_report.md)。
 
 ```text
 Alpha-Research-Lab/
-├── README.md / LICENSE / HANDOFF.md
-├── research.py / run_web.py / run_backtest.py / train_file.py
-├── config.py
-├── 其余根目录 Python 文件（见保留表）
-├── model_core/
-├── data_pipeline/
-├── backtest_viz/
-├── strategy_manager/
-├── execution/
-├── web/
-│   ├── data_sources/
-│   └── static/
-├── tests/
-│   ├── property/
-│   ├── smoke/
-│   └── unit/
+├── README.md / LICENSE / HANDOFF.md / start_web.bat
+├── research.py / run_web.py / run_backtest.py / train_file.py / config.py
+├── main.py / train_ftmo.py / train_ftmo_index.py / train_index.py / train_precious_metals.py
+├── backtest_all_groups.py / backtest_detailed.py / run_v1_backtest.py
+├── live_trade.py / monitor_live_risk.py / run.py
+├── prune_features.py / save_metals_best.py
+├── model_core/ / data_pipeline/ / backtest_viz/
+├── strategy_manager/ / execution/
+├── web/                        # 数据源、FastAPI、静态资源
+├── utils/                      # 通用工具与行情服务认证配置
 ├── tools/
 │   ├── analysis/
 │   ├── benchmarks/
@@ -29,113 +23,90 @@ Alpha-Research-Lab/
 │   ├── backtesting/
 │   ├── integrations/
 │   └── training/
-├── scripts/
-├── strategies/                  # 版本库中的策略说明
-├── utils/
-├── lord/                        # 既有独立实验
-└── docs/
-    ├── archive/
-    └── images/
+├── scripts/ / tests/ / lord/ / strategies/
+└── docs/                       # 现行文档及 archive/ 历史记录
 ```
 
-迁移后的脚本路径以仓库根目录为调用点，例如 `python tools/data/download_okx_klines.py --help`。需要导入项目模块的脚本按新文件深度定位仓库根目录。脚本原有的工作目录相对路径继续由调用者的工作目录决定。OKX 下载日志仍定位到仓库根目录的 `logs/`。`tools/data/` 可追踪源码，原有市场数据忽略规则继续生效。旧版分析和回测输出沿用各自的历史口径。
+## 根目录 31 个 Python 文件的调查与决定
 
-## Python 文件迁移表
+通过 AST、仓库内文本引用、启动脚本、文档和测试检查静态与动态 imports、subprocess、CLI、`__file__`、工作目录和产物路径。下表按运行风险标记。高风险涉及联网、交易、训练、模型输入或覆盖产物。产物路径依然按原有工作目录或 Windows 绝对路径解析。迁移后的历史 CLI 以仓库根目录为调用点，例如 `python legacy/training/train_single.py`。该示例不带品种参数，只用于查看用法。
 
-依赖调查检查了 Git 跟踪的源文件、测试、脚本与文档中的 imports、动态调用、进程入口、文件路径及命令引用。下表记录了影响移动决定的依赖或运行副作用。迁移项没有发现指向原文件路径的仓库内运行调用。
-
-| 原路径 | 新路径 | 分类 | 用途及依赖 |
+| 原路径 | 分类与风险 | 真实依赖与副作用 | 迁移决定 |
 |---|---|---|---|
-| `analyze_ckpt.py` | `tools/analysis/analyze_ckpt.py` | Legacy Experiment | 读取最近的 checkpoint，使用 VM 和 MT5 数据管理器统计交易频率。 |
-| `analyze_index_overfit.py` | `tools/analysis/analyze_index_overfit.py` | Legacy Experiment | 读取 Windows 指数 checkpoint，统计历史训练指标。 |
-| `analyze_index_overfit2.py` | `tools/analysis/analyze_index_overfit2.py` | Legacy Experiment | 读取指数策略和离线 MT5 缓存，用 VM 做分段分析。 |
-| `analyze_results.py` | `tools/analysis/analyze_results.py` | Legacy Experiment | 读取 Windows 路径下的训练历史及最优策略。 |
-| `generate_factor_equity_curves.py` | `tools/analysis/generate_factor_equity_curves.py` | Legacy Experiment | 依赖策略 JSON、VM 和 MT5 缓存，写 `backtest_output/`，可选在线更新。 |
-| `read_progress.py` | `tools/analysis/read_progress.py` | Legacy Experiment | 读取固定 checkpoint，用 VM 和 MT5 数据计算信号统计。 |
-| `trace_index_factor.py` | `tools/analysis/trace_index_factor.py` | Legacy Experiment | 从指数策略与离线缓存追踪 VM 步骤。 |
-| `_scan_deps.py` | `tools/diagnostics/_scan_deps.py` | Diagnostic Utility | 从工作目录扫描 Python AST，报告第三方依赖。 |
-| `check_ckpt.py` | `tools/diagnostics/check_ckpt.py` | Diagnostic Utility | 汇总 Windows 金属组 checkpoint 的最近记录。 |
-| `check_ckpt2.py` | `tools/diagnostics/check_ckpt2.py` | Diagnostic Utility | 抽样检查 Windows 金属组 checkpoint 的步数与重启。 |
-| `check_ckpt3.py` | `tools/diagnostics/check_ckpt3.py` | Diagnostic Utility | 列出 Windows 金属组 checkpoint 的字段、分数和熵。 |
-| `check_ckpt4.py` | `tools/diagnostics/check_ckpt4.py` | Diagnostic Utility | 查看 Windows 最新金属组 checkpoint 的历史条目。 |
-| `check_ckpt5.py` | `tools/diagnostics/check_ckpt5.py` | Diagnostic Utility | 查看 Windows 最新金属组 checkpoint 的历史字段长度及尾部。 |
-| `check_metals_status.py` | `tools/diagnostics/check_metals_status.py` | Diagnostic Utility | 查看 Windows 金属组 checkpoint 的停滞与验证分数。 |
-| `inspect_checkpoint.py` | `tools/diagnostics/inspect_checkpoint.py` | Diagnostic Utility | 查找工作目录下的最新指数 checkpoint。 |
-| `show_strategies.py` | `tools/diagnostics/show_strategies.py` | Diagnostic Utility | 读取 `strategies/best_*.json`，使用项目词表解码。 |
-| `check_data_coverage.py` | `tools/data/check_data_coverage.py` | Data Utility | 检查 `Config` 定义的品种及离线缓存覆盖。 |
-| `check_data_details.py` | `tools/data/check_data_details.py` | Data Utility | 读取指定 Windows Parquet，检查 OHLC、零成交量及跳变。 |
-| `check_domestic_data.py` | `tools/data/check_domestic_data.py` | Data Utility | 扫描 Windows 国内期货 Parquet 的字段、时间和价格。 |
-| `deep_check_all.py` | `tools/data/deep_check_all.py` | Data Utility | 汇总 Windows Parquet 中的价格、成交量和时间异常。 |
-| `deep_investigate.py` | `tools/data/deep_investigate.py` | Data Utility | 对 Windows 期货文件做夜盘、间隔及残留 bar 排查。 |
-| `download_full_history.py` | `tools/data/download_full_history.py` | Data Utility | 经 MT5 下载 H1 行情，保存至 `Config.KLINE_CACHE_DIR`。 |
-| `download_okx_klines.py` | `tools/data/download_okx_klines.py` | Data Utility | 请求 OKX 公开行情，写 Parquet、下载清单和根目录日志。 |
-| `download_pvc_5m_full.py` | `tools/data/download_pvc_5m_full.py` | Data Utility | 经 AkShare 合并 PVC 合约，写原有 Windows 输出路径。 |
-| `find_aligned_symbols.py` | `tools/data/find_aligned_symbols.py` | Data Utility | 使用 MT5 更新 `KlineCache`，将对齐列表写到 `strategies/`。 |
-| `verify_rubber.py` | `tools/data/verify_rubber.py` | Data Utility | 读取指定 Windows 橡胶 Parquet，检查 OHLC 和成交量。 |
-| `benchmark_speed.py` | `tools/benchmarks/benchmark_speed.py` | Diagnostic Utility | 使用离线缓存与 `AlphaEngine` 测训练速度。 |
-| `smoke_test_constraints.py` | `legacy/training/smoke_test_constraints.py` | Legacy Experiment | 导入时直接用离线缓存开始约束检查训练。 |
-| `train_ftmo_island.py` | `legacy/training/train_ftmo_island.py` | Legacy Experiment | 通过 `IslandAlphaEngine` 训练指数品种。 |
-| `backtest_index_best.py` | `legacy/backtesting/backtest_index_best.py` | Legacy Experiment | 读取指数策略和 MT5 数据，输出旧版报表。 |
-| `deep_backtest_metals.py` | `legacy/backtesting/deep_backtest_metals.py` | Legacy Experiment | 读取金属组策略，产出旧版分品种与分折回测报告。 |
-| `rigorous_backtest_audit.py` | `legacy/backtesting/rigorous_backtest_audit.py` | Legacy Experiment | 旧版策略成本压力与独立回测，使用 MT5 缓存或在线行情。 |
-| `run_backtest_new_account.py` | `legacy/backtesting/run_backtest_new_account.py` | Legacy Experiment | 依赖 Windows MT5，以新账号的品种名复算旧公式。 |
-| `verify_all_strategies.py` | `legacy/backtesting/verify_all_strategies.py` | Legacy Experiment | 离线验证历史策略，输出 `verification_results.json`。 |
-| `_test_akshare.py` | `legacy/integrations/_test_akshare.py` | Legacy Integration | 独立行情探针，导入时调用 AkShare。 |
-| `get_spreads.py` | `legacy/integrations/get_spreads.py` | Legacy Integration | 导入时读取 MT5 实时报价并打印点差。 |
-| `test_tqsdk_limits.py` | `legacy/integrations/probe_tqsdk_limits.py` | Legacy Integration | 读取本机设置并探测 TqSdk K 线限制。改用 `probe_` 前缀以避免 pytest 按文件名收集。 |
+| `_test_tqsdk_login.py` | 集成探针，高 | TqSdk 登录与行情。原有明文凭据，曾在导入时联网。 | → `legacy/integrations/probe_tqsdk_login.py`。显式环境变量与 CLI guard。 |
+| `backtest_all_groups.py` | 历史回测，高 | `Config.SYMBOL_GROUPS`、模型、数据加载。旧 Windows checkpoint 可能覆盖 `strategies/best_metals_comm.json`。 | 保留。导入不再因组配置失败，CLI 在读写或连接前诊断缺失。 |
+| `backtest_current.py` | 历史回测，高 | 导入 `backtest_elite`，读取 forex 策略和 MT5 数据，写 `backtest_output/`。 | → `legacy/backtesting/backtest_current.py`。与 `backtest_elite.py` 一起迁移。 |
+| `backtest_detailed.py` | 历史回测，高 | `Config.SYMBOL_GROUPS`、模型、数据加载。旧 Windows checkpoint 可能覆盖金属组策略。 | 保留。导入安全，CLI 在读写或连接前诊断缺失。 |
+| `backtest_elite.py` | 历史回测，高 | 被 `backtest_current` 导入。CLI 按旧口径读 checkpoint 和 MT5 数据并写报告。 | → `legacy/backtesting/backtest_elite.py`。工作目录约定照旧。 |
+| `backtest_xauusd.py` | 历史回测，高 | 导入 `scan_all_factors.solo_backtest`。原本导入即读策略、做回测并写 `xauusd_scan.json`。 | → `legacy/backtesting/backtest_xauusd.py`。加 CLI guard。 |
+| `config.py` | 核心配置，高 | 核心包、历史脚本和测试共用；路径与配置影响研究代码哈希。 | 保留共享导入路径和内容。 |
+| `download_pvc_5m.py` | 数据工具，高 | TqSdk 下载 PVC，固定 Windows 桌面 Parquet 路径，与 AkShare 版本输出相同。 | → `tools/data/download_pvc_5m.py`。加 CLI guard，删除固定认证路径与默认账号，保留输出路径。 |
+| `fetch_all_domestic_futures.py` | 数据工具，高 | TqSdk 批量拉取，写 Windows 国内期货 Parquet。 | → `tools/data/fetch_all_domestic_futures.py`。加 CLI guard，用显式环境变量。 |
+| `fetch_rubber_data.py` | 数据工具，高 | TqSdk 拉取四个橡胶周期。和全周期脚本共用部分 Parquet 目标。 | → `tools/data/fetch_rubber_data.py`。加 CLI guard，用显式环境变量。 |
+| `fetch_rubber_full.py` | 数据工具，高 | TqSdk 拉取橡胶全周期，写 Windows 国内期货 Parquet。 | → `tools/data/fetch_rubber_full.py`。加 CLI guard，用显式环境变量。 |
+| `live_trade.py` | 交易入口，高 | 调交易 runner，按脚本目录读取 `backtest_output/factor_scan.json`。`monitor_live_risk` 参考其品种清单。 | 保留。迁移因子扫描脚本时维持该产物契约。 |
+| `main.py` | 历史训练，高 | 向四个入口提供 `train_group`，交易 runner 提示和 `run.py` 文档引用。无控制台时可能写旧 Windows 日志。 | 与四个调用者原位保留。 |
+| `monitor_live_risk.py` | 交易诊断，高 | MT5、行情缓存、策略输出，默认品种与 `live_trade` 约定相关。 | 保留与实盘脚本的兼容路径，未验证在线行为。 |
+| `prune_features.py` | 研究诊断，高 | 写脚本所在地的 `active_features.json`，核心特征注册与词表依赖其位置。 | 保留。迁移没有必要改变该路径契约。 |
+| `research.py` | 活动研究入口，高 | 分区协议、审计源码版本哈希、实验路径、验证与最终评估。测试和文档直接引用。 | 保留。 |
+| `run.py` | 交易入口，高 | 调用 `MT5StrategyRunner`，快速指南仍识别该入口。 | 保留。 |
+| `run_backtest.py` | 活动回测入口，高 | Web 用固定路径启动，研究 CLI 与测试导入函数。 | 保留。 |
+| `run_v1_backtest.py` | 历史回测，高 | 旧版公式 token、MT5 实时点差和行情。原本导入即连 MT5。 | 保留原 CLI 路径。将 MT5 初始化和回测放到 `main()`。 |
+| `run_web.py` | 活动 Web 入口，中 | `start_web.bat`、文档及测试直接调用。 | 保留回环监听及原有 CLI。 |
+| `save_metals_best.py` | 历史产物工具，高 | 从 checkpoint 覆盖交易 runner 消费的策略，写入脚本路径作为 `saved_at`。 | 保留路径及序列化约定。加 CLI guard 阻止导入时读写。 |
+| `scan_all_factors.py` | 历史回测，高 | 被 XAUUSD 脚本导入。按工作目录写 `backtest_output/factor_scan.json`，交易入口消费该文件。 | → `legacy/backtesting/scan_all_factors.py`。保留输出契约。 |
+| `times.py` | 独立历史训练，高 | Tushare、独立 Transformer、`data_cache_final.parquet`、图表输出。历史速读文档引用。 | → `legacy/training/times.py`。仅无缓存时要求环境 token，将精度设置放到显式入口，算法不变。 |
+| `train_all.py` | 历史训练，高 | 导入 `train_single.train_single`，批量启动训练并共享产物布局。 | → `legacy/training/train_all.py`。与单品种入口一起迁移。 |
+| `train_file.py` | 活动训练入口，高 | Web 管理器用固定路径启动，测试和研究 CLI 依赖，与新运行目录隔离。 | 保留。 |
+| `train_ftmo.py` | 历史训练，高 | 导入 `main.train_group`，引用缺失的 `metals_comm` 配置，仍可训练其他已配置组。 | 与 `main.py` 保留。 |
+| `train_ftmo_index.py` | 历史训练，高 | 导入 `main.train_group`，使用指数配置。 | 与 `main.py` 保留。 |
+| `train_index.py` | 历史训练，高 | 导入 `main.train_group`，使用指数配置。 | 与 `main.py` 保留。 |
+| `train_precious_metals.py` | 历史训练，高 | 导入 `main.train_group`，使用 `precious_metals` 配置。 | 与 `main.py` 保留。 |
+| `train_single.py` | 历史训练，高 | 由 `train_all` 导入。CLI 从工作目录读写旧 checkpoint 和策略。 | → `legacy/training/train_single.py`。更新调用路径和用法。 |
+| `verify_data_integrity.py` | 数据诊断，高 | TqSdk 重新抽样，再与 Windows Parquet 比对。原本导入即联网及读行情。 | → `tools/data/verify_data_integrity.py`。加 CLI guard，用显式环境变量。 |
 
-| 原文档 | 新路径 |
-|---|---|
-| `AlphaMaster_Codex_Research_Audit_Prompt.md` | `docs/archive/AlphaMaster_Codex_Research_Audit_Prompt.md` |
-| `CATREADME.md` | `docs/archive/CATREADME.md` |
-| `move_ai_panel_20260721.md` | `docs/archive/move_ai_panel_20260721.md` |
-| `tongdaxin_fix_20260803_153000.md` | `docs/archive/tongdaxin_fix_20260803_153000.md` |
-| `vm_rolling_zscore_fix_20260803_154900.md` | `docs/archive/vm_rolling_zscore_fix_20260803_154900.md` |
+## 边界与仍需人工处理的事项
 
-## 保留在根目录的 Python 文件
+- **认证。** TqSdk 与 Tushare 明文凭据从当前源码和示例消除。旧 Web 设置字段不再作为认证来源，也不再通过 `/api/settings` 返回。六个历史提交仍包含两类凭据，需对两个服务人工轮换。涉及路径、提交与环境变量见[凭据风险报告](security_credentials.md)。
+- **Windows 路径。** 移除了 TqSdk 对旧 Windows `web_settings.json` 的绝对路径依赖。行情下载与校验的 Windows 路径、两份金属回测的 checkpoint 来源以及 `main.py` 的无控制台日志路径仍是历史运行环境的一部分。没有重定位任何真实行情、策略、日志约定或 checkpoint。
+- **导入副作用。** 五个 TqSdk 数据脚本、两个登录或接口探针、XAUUSD 补跑、v1 回测和金属策略导出都将业务操作移至显式入口。仍有未纳入本轮的旧工具在导入时运行，例如 `legacy/training/smoke_test_constraints.py` 和 `tools/analysis/analyze_ckpt.py`。请使用明确的 `tests/` 范围，`scripts/test_*.py` 里仍有手工任务脚本。
+- **金属组。** 原 `metals_comm` 使用 XAUUSD、AAVUSD、COCOA.c。当前配置已明确移除后两者，`precious_metals` 使用 XAUUSD、XAGUSD，因此不能按简单改名处理。两份旧回测在配置缺失时给出明确诊断。恢复历史配置仍需人工确认行情与策略兼容性。
+- **兼容。** 被迁移的旧 CLI 要改用表中的新路径。从仓库根目录运行时，原相对产物路径不变。认证脚本需要显式进程环境。重构只在缺参、缺配置、空临时工作目录和禁止网络的条件下验证历史入口。未验证真实 Windows SDK、账户、旧策略兼容性或行情下载。
 
-| 文件 | 分类 | 原位保留原因 |
+## 19 项基线失败
+
+| 基线失败用例 | 分类 | 本轮处理 |
 |---|---|---|
-| `research.py` | Active Entry Point | 离线研究 CLI。`code_version()` 从仓库根目录索引受审计源码并通过 `git rev-parse HEAD` 记录提交。实验分区路径由 manifest 和实验目录解析。 |
-| `run_web.py` | Active Entry Point | 文档与 `start_web.bat` 直接调用。 |
-| `run_backtest.py` | Active Entry Point | Web 回测管理器以固定根目录路径启动子进程。`research.py` 与会计测试还会导入其函数。 |
-| `train_file.py` | Active Entry Point | Web 训练管理器以固定根目录路径启动子进程，CLI 及隔离测试依赖该入口。 |
-| `config.py` | Core Module | 多个核心包、入口和测试直接导入共享配置。 |
-| `main.py`、`train_ftmo.py`、`train_ftmo_index.py`、`train_index.py`、`train_precious_metals.py` | Legacy Experiment | 四个入口直接导入 `main.train_group`。交易 runner 的缺失策略提示也指向 `main.py`。 |
-| `train_all.py`、`train_single.py` | Legacy Experiment | 批量训练直接导入单品种训练函数，两者共享训练产物布局。 |
-| `backtest_current.py`、`backtest_elite.py` | Legacy Experiment | 前者导入后者的回测函数，依赖共同的策略输出路径。 |
-| `backtest_xauusd.py`、`scan_all_factors.py` | Legacy Experiment | 前者导入后者的回测函数，后者生成 `backtest_output/factor_scan.json` 供 `live_trade.py` 读取。 |
-| `live_trade.py`、`monitor_live_risk.py` | Legacy Integration | 交易入口按脚本位置读取因子扫描产物。风险监控与交易入口共用约定的品种列表。 |
-| `run.py` | Legacy Integration | 原 MT5 实盘入口，直接调用 runner，macOS 快速指南仍引用该文件。 |
-| `prune_features.py` | Unknown / Dependency-Sensitive | 写入根目录的 `active_features.json` 会影响特征白名单和公式词表。 |
-| `backtest_all_groups.py`、`backtest_detailed.py` | Unknown / Dependency-Sensitive | 基线导入触发 `KeyError: 'metals_comm'`。主流程还可能从旧 checkpoint 覆盖金属组策略。 |
-| `run_v1_backtest.py` | Legacy Experiment | 顶层立即初始化 MT5 并拉取行情，无法在安全条件下验证原有入口。 |
-| `save_metals_best.py` | Unknown / Dependency-Sensitive | 导入时可覆盖交易 runner 消费的金属组策略，且将脚本目录写进策略元数据。 |
-| `_test_tqsdk_login.py` | Legacy Integration | 顶层登录探针含疑似硬编码凭据。 |
-| `download_pvc_5m.py`、`fetch_all_domestic_futures.py`、`fetch_rubber_data.py`、`fetch_rubber_full.py`、`verify_data_integrity.py` | Data Utility | 存在硬编码账户回退，运行时连接 TqSdk 并读取或更新历史数据。 |
-| `times.py` | Legacy Experiment | Tushare 历史训练与回测实验，含疑似硬编码 API token。 |
+| `test_config.py::TestConfigCostRate::test_cost_rate_equals_0001` | 遗留配置 | 断言固定旧成本 `0.0001`，当前为 `0.0003`。保留。 |
+| `test_config.py::TestConfigDataParams::test_min_bars_equals_100` | 遗留配置 | 旧断言期望 3000，当前为 300。保留。 |
+| `test_e2e_pipeline.py::TestKeyNumbers::test_operator_count` | 断言过期 | 旧断言 66，当前注册 62。保留。 |
+| `test_e2e_pipeline.py::TestKeyNumbers::test_vocab_size` | 断言过期 | 旧断言 131，当前词表 127。保留。 |
+| `test_e2e_pipeline.py::TestStackVM::test_op_map_size_is_66` | 断言过期 | 旧断言 66，实际映射 62。保留。 |
+| `test_features_extended.py::TestComputeFeaturesShape::test_output_shape_default` | 断言过期 | 旧断言 20 个特征，实际 65。保留。 |
+| `test_features_extended.py::TestComputeFeaturesShape::test_feature_dim_equals_10` | 断言过期 | 用例名与断言自身已不一致，断言 20，实际 65。保留。 |
+| `test_ops_ts.py::TestOpsConfigLength::test_ops_config_length_equals_22` | 断言过期 | 用例名 22、断言 28、当前注册 62。保留。 |
+| `test_snapshot_restore.py::TestSnapshotRestoreAttentionParams::test_qk_norm_params_match_snapshot_after_restore` | 断言过期 | 模型已移除未调用的 `qk_norm`，测试要求该参数存在。保留。 |
+| `test_training_time.py::test_record_and_summarize_session` | Fixture 错误 | 固定开始日期却读取运行当天时钟。测试固定时钟，已通过。 |
+| `test_data_props.py::test_property1_fetcher_returns_canonical_dataframe` | Fixture 错误 | 缺少连接状态和缓存隔离。使用假的 MT5 上下文及空缓存 mock，已通过。 |
+| `test_feature_props.py::test_property3_feature_tensor_shape` | 断言过期 | 属性断言 20 个特征，实际 65。保留。 |
+| `test_prop_engine.py::test_alphagpt_forward_any_length` | 断言过期 | 测试假设总有 critic 张量，当前 `AlphaGPT.forward` 返回 `(logits, None)`。保留。 |
+| `test_prop_features.py::test_compute_features_shape_and_nan_free` | 断言过期 | 属性断言 20 个特征，实际 65。保留。 |
+| `test_prop_ops.py::test_all_ts_ops_no_nan_inf_random` | Fixture 错误 | 对三元算子只传两个参数。按声明元数传入参数，已通过。 |
+| `test_prop_ops.py::test_all_ts_ops_no_nan_inf_zeros` | Fixture 错误 | 同一调用错误。零张量检查通过。 |
+| `test_prop_ops.py::test_all_ts_ops_no_nan_inf_large_values` | Fixture 错误 | 同一调用错误。大值检查通过。 |
+| `test_prop_ops.py::test_all_ts_ops_no_nan_inf_constant_input` | Fixture 错误 | 同一调用错误。常量输入检查通过。 |
+| `test_config_fields.py::TestFeatureNamesSmoke::test_feature_names_length_matches_input_dim` | 遗留配置 | 根配置 `INPUT_DIM=20` 与实际注册 65 不一致。需另查旧消费者，保留。 |
 
-## 验证范围
+本轮未确认需要修改研究生产算法的新增失败。6 项修复均在测试端完成。
 
-使用现有 Python 3.11.18 环境。批次验证覆盖迁移文件的语法编译、安全模块加载和相关现有测试。对于导入即读取真实 checkpoint、连接外部服务、写入历史产物或运行训练的脚本，采用源码编译和路径差异检查。
+## 验证
 
-| 批次 | 验证 |
-|---|---|
-| 诊断工具 | 9 个脚本编译通过，5 个脚本在空临时目录加载通过。策略数据与 Parquet 命名测试 16 项通过。 |
-| 分析与数据工具 | 17 个脚本编译通过，4 个脚本在空临时目录加载通过。仓库根目录直接运行 OKX 工具 `--help` 成功。研究会计及隔离测试 36 项通过，排除 1 个会实际训练和评估的用例。 |
-| 基准、旧回测、训练及集成 | 11 个脚本编译通过，6 个受入口保护的脚本加载通过。因果性、Web worker 隔离及回测测试 13 项通过，排除 2 个会执行训练的用例。 |
-| 文档 | 归档 5 篇，更新 README 的结构说明与原审计报告中的路径。 |
-
-四个主入口和相关核心模块导入通过。`research.py --help`、`run_web.py --help` 都退出 0。`run_backtest.py`、`train_file.py` 未实现标准帮助，使用 `--help` 在空临时工作目录进行无输入检查，分别在无策略、缺少 `--data-file` 时退出 1，与原有输出一致。Web 在进程内发出 ASGI GET 请求，首页和 `app.js`、`style.css`、`bg.js` 均返回 HTTP 200。验证未进入 ASGI 生命周期，也未调用业务 API。上次临时检查依赖当前环境未安装的 `httpx2`。本次直接调用 ASGI 完成了验证。
-
-| 同一测试范围 | 通过 | 失败 | 排除 | 警告 |
+| 范围相同的安全测试 | 通过 | 失败 | 排除 | 警告 |
 |---|---:|---:|---:|---:|
-| 迁移前 | 317 | 19 | 3 | 2 |
-| 迁移后 | 317 | 19 | 3 | 2 |
+| main `cb6fa416f111` | 328 | 19 | 3 | 2 |
+| Phase 2 | 339 | 13 | 3 | 2 |
 
-新增失败 0，修复原有失败 0。19 个失败用例的 JUnit 标识完全一致。归一化对象内存地址和一项训练时长测试随检查日期变化的秒数后，失败消息也完全一致。历史失败详见[审计报告](research_audit_final_report.md#7-测试记录与-19-项历史失败)。两条警告来自已有的 FastAPI `on_event` 弃用提示。
-
-在仓库根目录，用已有研究环境运行同一范围：
+新增通过包括 6 项旧测试修复和 5 项凭据回归测试，新增失败 0。已对照 JUnit 用例标识及剩余失败签名。使用现有 Python 3.11.18 环境，无需安装依赖。执行的范围为：
 
 ```sh
 python -m pytest -q tests/unit tests/property tests/smoke \
@@ -144,10 +115,4 @@ python -m pytest -q tests/unit tests/property tests/smoke \
   --deselect=tests/unit/test_research_web_training.py::test_web_worker_two_step_training_is_offline_and_isolated
 ```
 
-三个排除项一致，均会执行训练，离线端到端用例还会评估合成 Final Holdout。源码路径与内容检查确认 `code_version()` 纳入的文件保持原样，新的本地提交会更新其返回的 Git 提交号。既有本地研究产物仅核对了文件路径、大小、修改时间和 inode。真实 Final Holdout 内容没有被读取、复制、哈希或评估。
-
-## 已知技术债务与凭据
-
-- 历史脚本中仍保留 Windows 绝对路径、可选 SDK、导入即执行以及会覆盖策略或行情的行为。`legacy/` 及 `tools/` 包含历史工具，目录位置不代表它们安全可运行。使用显式 `tests/` 范围执行自动测试，仓库的 `scripts/test_*.py` 中仍有会启动训练或修改运行产物的手工脚本。
-- 金属组配置缺失会使两个旧回测脚本在导入阶段失败。当前主入口的研究口径与旧脚本的回测算法各自保留。
-- TqSdk 疑似明文登录凭据涉及 `_test_tqsdk_login.py`、`download_pvc_5m.py`、`fetch_all_domestic_futures.py`、`fetch_rubber_data.py`、`fetch_rubber_full.py`、`verify_data_integrity.py`、`web/settings.py`、`web/data_sources/domestic_futures_source.py`、`web_settings.example.json`。`times.py` 包含疑似明文 Tushare token。有效性未验证。如已无法确认凭据失效，应撤销或轮换，并单独处理源代码及已发布历史中的遗留内容。
+macOS 文件选择及 loopback 测试单独运行，11 项通过。17 个 CLI 检查和 22 个模块导入检查在空临时目录中完成。检查屏蔽外部 SDK、网络连接和真实产物访问。FastAPI 以临时设置执行进程内 ASGI 启动与关闭，首页、三个静态资源和健康接口均返回 HTTP 200，无任务或实时线程启动。所有跟踪的 Python 源码编译通过。许可证、上游 Attribution、研究核心、实验协议及现有产物的路径和文件元数据保持不变。
