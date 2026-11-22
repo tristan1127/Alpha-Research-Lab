@@ -195,7 +195,7 @@ def _browse_data_file() -> dict[str, Any]:
         path = pick_parquet_file()
     except Exception as exc:
         log_error("File picker failed", exc)
-        raise HTTPException(500, f"文件选择失败: {exc}") from exc
+        raise HTTPException(500, "文件选择失败，请检查本机日志") from exc
 
     if not path:
         if is_debug_mode():
@@ -250,7 +250,7 @@ def _browse_strategy_file() -> dict[str, Any]:
         path = pick_strategy_file()
     except Exception as exc:
         log_error("Strategy file picker failed", exc)
-        raise HTTPException(500, f"文件选择失败: {exc}") from exc
+        raise HTTPException(500, "文件选择失败，请检查本机日志") from exc
 
     if not path:
         if is_debug_mode():
