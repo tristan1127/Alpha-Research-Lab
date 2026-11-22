@@ -451,7 +451,7 @@ class RealtimeManager:
         except Exception as exc:  # noqa: BLE001
             print(
                 f"[飞书通知] ✗ {task.symbol} {task.timeframe} "
-                f"{prev_dir}→{new_dir} 异常: {exc}",
+                f"{prev_dir}→{new_dir} 异常: {type(exc).__name__}",
                 flush=True,
             )
 

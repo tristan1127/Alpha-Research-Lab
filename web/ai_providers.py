@@ -16,6 +16,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -124,23 +125,17 @@ def _probe_qclaw_gateway(base_url: str, token: str, *, timeout: float = 5.0) -> 
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 return True
-        except Exception as exc:
-            logger.debug("QClaw probe %s failed: %s", path, exc)
+        except Exception:
+            logger.debug("QClaw probe %s failed", path)
     return False
 
 
 def provider_status() -> dict[str, Any]:
     qclaw_cfg = detect_qclaw(require_alive=False)
-    qclaw_reachable = detect_qclaw(require_alive=True) if qclaw_cfg else False
     wb_ok = bool(_workbuddy_token())
     wb_env = detect_workbuddy()
-    if qclaw_cfg and qclaw_reachable:
-        qclaw_hint = "已检测到本地 QClaw Gateway（可连通）"
-    elif qclaw_cfg:
-        qclaw_hint = (
-            "已读取 QClaw 配置，将自动连接本地 Gateway。"
-            "若 QClaw 已打开仍显示未连通，可直接尝试分析（分析时会重新检测）。"
-        )
+    if qclaw_cfg:
+        qclaw_hint = "已检测到本地 QClaw 配置；选择该通道并分析时检查连接。"
     else:
         qclaw_hint = "未检测到 QClaw（需 ~/.qclaw/openclaw.json 且 chatCompletions 已启用）"
     if wb_ok:
@@ -171,7 +166,7 @@ def provider_status() -> dict[str, Any]:
                 "id": "openclaw",
                 "label": "openclaw (QClaw)",
                 "available": qclaw_cfg,
-                "gateway_reachable": qclaw_reachable,
+                "gateway_reachable": None if qclaw_cfg else False,
                 "needs_user_key": False,
                 "hint": qclaw_hint,
             },
@@ -203,12 +198,22 @@ def _normalize_base_url(base_url: str | None) -> str:
     url = (base_url or "").strip()
     if not url:
         return DEEPSEEK_BASE_URL
-    if not (url.startswith("http://") or url.startswith("https://")):
-        raise ValueError(
-            f"Base URL 必须以 http:// 或 https:// 开头（当前: {url}）。"
-            "示例：https://api.deepseek.com 或 https://token.sensenova.cn/v1"
-        )
-    return url.rstrip("/")
+    try:
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme in {"http", "https"}
+            and not any(char.isspace() for char in url)
+            and parsed.hostname
+            and (parsed.port is None or parsed.port > 0)
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.query
+            and not parsed.fragment
+        ):
+            return url.rstrip("/")
+    except ValueError:
+        pass
+    raise ValueError("Base URL 必须为无用户名、密码、查询参数或片段的 http:// 或 https:// 地址")
 
 
 def _normalize_model(model: str | None) -> str:
@@ -489,8 +494,8 @@ def _pick_openclaw_model(
         for mid in ids:
             if mid.startswith("openclaw"):
                 return mid
-    except Exception as exc:
-        logger.debug("QClaw /models probe failed: %s", exc)
+    except Exception:
+        logger.debug("QClaw /models probe failed")
     return _OPENCLAW_MODEL
 
 

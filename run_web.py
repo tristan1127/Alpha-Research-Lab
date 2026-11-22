@@ -46,7 +46,7 @@ def main() -> None:
         port=args.port,
         reload=False,
         log_level="debug" if debug else "warning",
-        access_log=debug,
+        access_log=False,  # The app logs route templates without query strings.
     )
 
 

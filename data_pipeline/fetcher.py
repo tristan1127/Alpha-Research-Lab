@@ -7,6 +7,8 @@ data_pipeline/fetcher.py — MT5 数据获取模块
 import pandas as pd
 from loguru import logger
 
+from utils.data_credentials import connect_mt5
+
 try:
     import MetaTrader5 as mt5
     _MT5_AVAILABLE = True
@@ -43,7 +45,7 @@ class MT5DataFetcher:
     def connect(self) -> None:
         """连接到 MT5 终端。
 
-        调用 `mt5.initialize()`，若连接失败则抛出 `ConnectionError`。
+        使用环境中的显式账号初始化 MT5，连接失败则抛出 `ConnectionError`。
         离线模式下跳过连接，仅使用本地缓存。
 
         Raises:
@@ -56,10 +58,7 @@ class MT5DataFetcher:
         if not _MT5_AVAILABLE:
             raise ConnectionError("MetaTrader5 package is not installed.")
 
-        success = mt5.initialize()  # type: ignore[union-attr]
-        if not success:
-            error = mt5.last_error()  # type: ignore[union-attr]
-            raise ConnectionError(f"MT5 connection failed: {error}")
+        connect_mt5(mt5)
 
         self._mt5_initialized = True
         logger.info("MT5 connection established.")

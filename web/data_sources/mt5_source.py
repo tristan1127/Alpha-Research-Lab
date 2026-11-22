@@ -1,4 +1,4 @@
-"""MT5 数据源（MetaTrader5 终端，需已登录运行）。
+"""MT5 数据源（MetaTrader5 终端，需显式配置账户）。
 
 NOTE: MT5 copy_rates_from_pos 返回的 'time' 字段使用经纪商服务器本地时间
 （如 UTC+2/+3），而非真正的 Unix 时间戳。本模块在返回 Bar 之前会自动检测
@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import time as _time
 
+from utils.data_credentials import connect_mt5, require_mt5_credentials
 from web.data_sources.base import Bar, DataSource, DataSourceUnavailable
 
 _TF = {
@@ -43,7 +44,11 @@ class MT5Source(DataSource):
             import MetaTrader5  # noqa: F401
         except ImportError:
             return (False, "未安装 MetaTrader5：pip install MetaTrader5")
-        return (True, "需 MT5 终端已登录运行")
+        try:
+            require_mt5_credentials()
+        except ConnectionError as exc:
+            return False, str(exc)
+        return True, "使用配置的 MT5 终端账户"
 
     def supported_timeframes(self) -> list[str]:
         return list(_TF.keys())
@@ -58,10 +63,10 @@ class MT5Source(DataSource):
             raise DataSourceUnavailable("未安装 MetaTrader5") from exc
         if self._connected:
             return
-        if not mt5.initialize():
-            raise DataSourceUnavailable(
-                f"MT5 初始化失败 {mt5.last_error()}；请确认终端已打开并登录"
-            )
+        try:
+            connect_mt5(mt5)
+        except ConnectionError as exc:
+            raise DataSourceUnavailable(str(exc)) from None
         self._connected = True
         self._detect_server_offset(mt5)
 
@@ -153,7 +158,7 @@ class MT5Source(DataSource):
             if fallback:
                 return fallback
             raise DataSourceUnavailable(
-                f"MT5 无法获取 {symbol} {timeframe} 数据 {mt5.last_error()}"
+                f"MT5 无法获取 {symbol} {timeframe} 数据"
             )
 
         # copy_rates_from_pos 返回升序，最后一根为正在形成的 bar

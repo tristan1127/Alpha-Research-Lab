@@ -73,30 +73,28 @@ def send_text(
         payload["sign"] = _gen_sign(sec, ts)
 
     body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
         data = json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
-        try:
-            detail = exc.read().decode("utf-8", errors="replace")
-        except Exception:
-            detail = str(exc)
-        return False, f"HTTP {exc.code}: {detail}"
-    except Exception as exc:  # noqa: BLE001
-        return False, str(exc)
+        return False, f"飞书请求失败 HTTP {exc.code}"
+    except Exception:
+        return False, "飞书请求失败，请检查 Webhook 配置或网络"
+
+    if not isinstance(data, dict):
+        return False, "飞书返回了无效响应"
 
     if data.get("code") == 0 or data.get("StatusCode") == 0:
         return True, "ok"
 
-    code = data.get("code", data.get("StatusCode", "?"))
-    msg = data.get("msg", data.get("StatusMessage", ""))
+    code = data.get("code", data.get("StatusCode"))
     hint = ""
     if code == 19021:
         hint = "（签名校验失败，请检查密钥或留空禁用签名）"
@@ -104,7 +102,8 @@ def send_text(
         hint = "（关键词校验失败，请检查机器人自定义关键词）"
     elif code == 19022:
         hint = "（IP 不在白名单）"
-    return False, f"飞书返回 code={code} msg={msg}{hint}"
+    diagnostic = f" code={code}" if type(code) is int else ""
+    return False, f"飞书拒绝请求{diagnostic}{hint}"
 
 
 def notify_direction_flip(

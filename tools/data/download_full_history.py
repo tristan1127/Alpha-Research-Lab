@@ -28,6 +28,8 @@ except ImportError:
     print("ERROR: MetaTrader5 package not installed")
     sys.exit(1)
 
+from utils.data_credentials import connect_mt5
+
 from config import Config
 
 CACHE_DIR  = Path(Config.KLINE_CACHE_DIR)
@@ -113,8 +115,10 @@ def main():
     print(f"{'='*62}\n")
 
     # 连接 MT5
-    if not mt5.initialize():
-        print(f"ERROR: MT5 连接失败: {mt5.last_error()}")
+    try:
+        connect_mt5(mt5)
+    except ConnectionError as exc:
+        print(f"ERROR: {exc}")
         sys.exit(1)
     print(f"MT5 已连接\n")
 

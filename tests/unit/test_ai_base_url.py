@@ -56,3 +56,19 @@ def test_clamp_max_tokens_sensenova() -> None:
 
 def test_clamp_max_tokens_global_cap() -> None:
     assert _clamp_max_tokens("https://api.example-proxy.com/v1", "gpt-4", 999_999) == 384_000
+
+
+def test_provider_status_does_not_authenticate_a_gateway(monkeypatch):
+    from web import ai_providers
+
+    # Defaults are metadata only and this fixture never reads a local session.
+    def detect_qclaw(*, require_alive):
+        assert require_alive is False
+        return True
+
+    monkeypatch.setattr(ai_providers, "detect_qclaw", detect_qclaw)
+    monkeypatch.setattr(ai_providers, "_workbuddy_token", lambda: None)
+    monkeypatch.setattr(ai_providers, "detect_workbuddy", lambda: False)
+    openclaw = next(row for row in ai_providers.provider_status()["providers"] if row["id"] == "openclaw")
+    assert openclaw["available"] is True
+    assert openclaw["gateway_reachable"] is None

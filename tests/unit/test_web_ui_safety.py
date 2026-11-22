@@ -3,6 +3,10 @@ import asyncio
 import importlib
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
+
+from starlette.requests import Request
+from starlette.responses import Response
 
 
 def test_web_startup_restores_watches_without_starting_worker(tmp_path, monkeypatch):
@@ -40,24 +44,88 @@ def test_console_settings_responses_redact_credentials(monkeypatch):
         "feishu_webhook_url": "https://fixture.invalid/secret-url",
         "feishu_secret": "synthetic-signing-key",
         "feishu_enabled": True,
-        "tqsdk_password": "fixture-only",
     }
     monkeypatch.setattr(web, "load_settings", lambda: dict(settings))
     monkeypatch.setattr(web, "save_settings", lambda updates: {**settings, **updates})
     monkeypatch.setattr(web, "set_debug_mode", lambda enabled: None)
 
-    public_config = web.api_config(redact=True)
+    public_config = web.api_config()
     assert public_config["has_ai_api_key"] is True
     assert "ai_api_key" not in public_config
-    assert web.api_config()["ai_api_key"] == settings["ai_api_key"]
+    assert web.api_get_settings() == {"feishu_enabled": True, "has_ai_api_key": True}
+    assert web.api_put_settings(web.SettingsRequest(debug_mode=True)) == {
+        "ok": True, "debug_mode": True, "feishu_enabled": True, "has_ai_api_key": True,
+    }
     assert web.api_put_settings(web.SettingsRequest(debug_mode=True), redact=True) == {
         "ok": True, "debug_mode": True,
     }
-    assert web.api_realtime_feishu_get(redact=True) == {"enabled": True}
-    assert web.api_realtime_feishu_put(web.FeishuSettingsRequest(enabled=False), redact=True) == {
+    assert web.api_realtime_feishu_get() == {"enabled": True}
+    assert web.api_realtime_feishu_put(web.FeishuSettingsRequest(enabled=False)) == {
         "ok": True, "enabled": False,
     }
-    assert web.api_realtime_feishu_get()["secret"] == settings["feishu_secret"]
+
+
+def test_web_boundary_allows_local_clients_and_writes_safe_error_records(tmp_path, monkeypatch):
+    web = importlib.import_module("web.app")
+    logs = importlib.import_module("web.server_log")
+    error_path = tmp_path / "errors.log"
+    server_logger = Mock()
+    monkeypatch.setattr(logs, "ERROR_LOG", error_path)
+    monkeypatch.setattr(logs, "get_logger", lambda: server_logger)
+    monkeypatch.setattr(web, "is_debug_mode", lambda: False)
+
+    def request(host, **headers):
+        return Request({
+            "type": "http", "scheme": "http", "path": "/api/health",
+            "method": "GET", "headers": [
+                (key.replace("_", "-").encode(), value.encode())
+                for key, value in {"host": host, **headers}.items()
+            ],
+        })
+
+    async def ok(_):
+        return Response(status_code=204)
+
+    for host in ("127.0.0.1:8765", "localhost:8765", "[::1]:8765"):
+        assert asyncio.run(web.log_requests(request(host, origin=f"http://{host}"), ok)).status_code == 204
+    for host, origin in (("localhost:80", "http://localhost"), ("[::1]", "http://[::1]:80")):
+        assert asyncio.run(web.log_requests(request(host, origin=origin), ok)).status_code == 204
+    assert asyncio.run(web.log_requests(request("fixture.invalid"), ok)).status_code == 400
+    assert asyncio.run(web.log_requests(request("localhost:8765", origin="https://fixture.invalid"), ok)).status_code == 403
+    assert asyncio.run(web.log_requests(request("localhost:8765", sec_fetch_site="cross-site"), ok)).status_code == 403
+
+    async def fail(_):
+        raise RuntimeError("fixture-private-exception")
+
+    response = asyncio.run(web.log_requests(request("localhost"), fail))
+    assert response.status_code == 500
+    assert json.loads(response.body) == {"detail": "Internal server error"}
+    web.api_client_log(web.ClientLogRequest(message="fixture-private-message", context={"token": "fixture-private-context"}))
+    errors = error_path.read_text()
+    assert "RuntimeError" in errors
+    assert "HTTP 500" in errors
+    assert "fixture-private" not in errors
+    assert "fixture-private" not in str(server_logger.error.call_args_list)
+
+
+def test_feishu_rejection_omits_provider_message(monkeypatch):
+    feishu = importlib.import_module("web.feishu_notify")
+
+    class Denied:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def read(self):
+            return b'{"code":19021,"msg":"fixture-private-provider-message"}'
+
+    monkeypatch.setattr(feishu.urllib.request, "urlopen", lambda *_args, **_kwargs: Denied())
+    ok, message = feishu.send_text("fixture message", webhook_url="https://fixture.invalid")
+    assert not ok
+    assert "19021" in message
+    assert "fixture-private" not in message
 
 
 def test_audit_summarizes_log_tails_without_returning_or_changing_raw_entries(tmp_path, monkeypatch):
@@ -91,3 +159,21 @@ def test_audit_summarizes_log_tails_without_returning_or_changing_raw_entries(tm
     assert "fixture-private-" not in json.dumps(snapshot)
     assert error_path.read_text() == error_log
     assert server_path.read_text() == server_log
+
+
+def test_credential_bearing_ai_url_is_hidden_and_rejected(monkeypatch):
+    import pytest
+
+    web = importlib.import_module("web.app")
+    invalid_url = "https://fixture.invalid/v1?auth=fixture-private-query"
+    monkeypatch.setattr(web, "load_settings", lambda: {"ai_base_url": invalid_url})
+    save = Mock()
+    monkeypatch.setattr(web, "save_settings", save)
+
+    assert web.api_get_settings()["ai_base_url"] == ""
+    assert web.api_config()["ai_base_url"] == ""
+    with pytest.raises(web.HTTPException) as error:
+        web.api_put_settings(web.SettingsRequest(ai_base_url=invalid_url))
+    assert error.value.status_code == 400
+    assert "fixture-private" not in error.value.detail
+    save.assert_not_called()

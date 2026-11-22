@@ -187,7 +187,6 @@ def test_all_layers_failing_raises(monkeypatch):
     _patch(monkeypatch, fake)
     monkeypatch.setattr("web.ai_fallback._stream_kilo", free)
     monkeypatch.setattr("web.ai_fallback.load_fallbacks", lambda: [])
-    monkeypatch.setattr("web.ai_fallback._openclaw_provider", lambda: None)
 
     with pytest.raises(RuntimeError):
         list(stream_with_fallbacks(_prov(), [{"role": "user", "content": "hi"}]))

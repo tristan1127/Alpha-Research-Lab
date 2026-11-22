@@ -29,6 +29,12 @@ def _make_mt5_mock(**kwargs) -> MagicMock:
 class TestConnectRaisesOnFailure:
     """Req 2.2: 连接失败时应抛出 ConnectionError。"""
 
+    @pytest.fixture(autouse=True)
+    def simulated_account(self, monkeypatch):
+        monkeypatch.setenv("MT5_LOGIN", "42")
+        monkeypatch.setenv("MT5_PASSWORD", "fixture-pass")
+        monkeypatch.setenv("MT5_SERVER", "fixture-server")
+
     def test_connection_error_when_initialize_false(self):
         """当 mt5.initialize() 返回 False 时，connect() 必须抛出 ConnectionError。"""
         mt5_mock = _make_mt5_mock(initialize=False, last_error=(1, "Test error"))
@@ -42,11 +48,11 @@ class TestConnectRaisesOnFailure:
             with pytest.raises(ConnectionError) as exc_info:
                 fetcher.connect()
 
-        # 错误消息应包含 MT5 错误详情
         assert "MT5 connection failed" in str(exc_info.value)
+        mt5_mock.initialize.assert_called_once_with(login=42, password="fixture-pass", server="fixture-server")
 
-    def test_connection_error_message_contains_last_error(self):
-        """ConnectionError 消息应包含 mt5.last_error() 返回的错误信息。"""
+    def test_connection_error_preserves_only_sdk_error_code(self):
+        """连接错误保留 SDK 数值错误码，省去自由文本。"""
         error_tuple = (5, "Terminal not found")
         mt5_mock = _make_mt5_mock(initialize=False, last_error=error_tuple)
 
@@ -59,8 +65,8 @@ class TestConnectRaisesOnFailure:
             with pytest.raises(ConnectionError) as exc_info:
                 fetcher.connect()
 
-        assert "Terminal not found" in str(exc_info.value) or \
-               str(error_tuple) in str(exc_info.value)
+        assert "code 5" in str(exc_info.value)
+        assert "Terminal not found" not in str(exc_info.value)
 
 
 # ── 测试 2：copy_rates_from_pos 返回 None → 返回空 DataFrame ─────────────────

@@ -19,7 +19,7 @@ def isolated_training_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     yield tmp_path
 
 
-def test_record_and_summarize_session(isolated_training_time: Path) -> None:
+def test_record_and_summarize_session(isolated_training_time: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     start = datetime(2026, 7, 14, 10, 0, 0, tzinfo=timezone.utc)
     end = start + timedelta(hours=2, minutes=30)
     tt.record_training_session(
@@ -33,14 +33,28 @@ def test_record_and_summarize_session(isolated_training_time: Path) -> None:
     assert summary.history_total_seconds == 9000
     assert summary.session_seconds is None
 
+    live_start = end + timedelta(minutes=5)
+    now = live_start
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(tt, "datetime", FixedClock)
     job = {
         "symbol": "XAUUSD",
-        "started_at": (end + timedelta(minutes=5)).isoformat(),
+        "started_at": live_start.isoformat(),
         "finished_at": None,
     }
     live = tt.get_training_time_summary("XAUUSD", job=job, active=True)
-    assert live.session_seconds == pytest.approx(0, abs=5)
-    assert live.history_total_seconds >= 9000
+    assert live.session_seconds == 0
+    assert live.history_total_seconds == 9000
+
+    now += timedelta(minutes=1)
+    live = tt.get_training_time_summary("XAUUSD", job=job, active=True)
+    assert live.session_seconds == 60
+    assert live.history_total_seconds == 9060
 
 
 def test_backfill_from_logs(isolated_training_time: Path) -> None:

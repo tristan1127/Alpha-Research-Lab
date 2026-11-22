@@ -17,7 +17,7 @@ Property 13: StackVM Execution Success Rate 100% for Length-12 Formulas
 Property 14: AlphaGPT Forward Pass Valid for Any Sequence Length
   For any sequence length T in [1, MAX_FORMULA_LEN],
   AlphaGPT.forward(idx) must return (logits, value, task_probs)
-  without dimension errors or NaN outputs.
+  with finite logits and None in the two legacy output slots.
   Validates: Requirements T5.2, T5.3, T5.4, T5.5
 """
 
@@ -160,17 +160,17 @@ def test_constrained_sampler_produces_executable_formulas(seed):
 
 
 @given(
-    seq_len=st.integers(min_value=1, max_value=12)
+    seq_len=st.integers(min_value=1, max_value=ModelConfig.MAX_FORMULA_LEN)
 )
 @settings(max_examples=30)
 def test_alphagpt_forward_any_length(seq_len):
     """
     Property 14: AlphaGPT.forward Valid for Any T in [1, MAX_FORMULA_LEN]
 
-    For any seq_len in [1, 12], AlphaGPT.forward(idx) must:
+    For any supported sequence length, AlphaGPT.forward(idx) must:
       - Return (logits, value, task_probs) without exceptions
       - logits.shape == [4, vocab_size]
-      - No NaN in logits, value, or task_probs
+      - Logits are finite, and value and task_probs are None
 
     **Validates: Requirements T5.2, T5.3, T5.4, T5.5**
     """
@@ -192,16 +192,9 @@ def test_alphagpt_forward_any_length(seq_len):
         f"got {logits.shape[1]}"
     )
 
-    # NaN checks
-    assert not torch.isnan(logits).any(), (
-        f"logits contains NaN for seq_len={seq_len}"
-    )
-    assert not torch.isnan(value).any(), (
-        f"value contains NaN for seq_len={seq_len}"
-    )
-    assert not torch.isnan(task_probs).any(), (
-        f"task_probs contains NaN for seq_len={seq_len}"
-    )
+    assert torch.isfinite(logits).all()
+    assert value is None
+    assert task_probs is None
 
 
 # ---------------------------------------------------------------------------

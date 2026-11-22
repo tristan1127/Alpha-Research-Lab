@@ -247,8 +247,8 @@ def analyze_training_stream(
         resolved = resolve_provider(
             provider, api_key, base_url=base_url, model=model
         )
-    except Exception as exc:
-        yield {"type": "error", "message": str(exc)}
+    except Exception:
+        yield {"type": "error", "message": "无法准备 AI 分析，请检查通道配置与训练记录"}
         return
 
     parts = [
@@ -306,8 +306,8 @@ def analyze_training_stream(
                 continue
             answer_parts.append(text)
             yield {"type": "delta", "text": text}
-    except Exception as exc:
-        yield {"type": "error", "message": str(exc)}
+    except Exception:
+        yield {"type": "error", "message": "AI 请求失败，请检查通道、密钥或网络"}
         return
 
     answer = "".join(answer_parts).strip()

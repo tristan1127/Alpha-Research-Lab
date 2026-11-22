@@ -21,6 +21,8 @@ try:
 except ImportError:  # pragma: no cover
     mt5 = None  # type: ignore
 
+from utils.data_credentials import connect_mt5
+
 from config import Config
 from data_pipeline.data_manager import MT5DataManager
 from data_pipeline.fetcher import MT5DataFetcher
@@ -99,8 +101,10 @@ def check_once(offline: bool = False) -> int:
         print("ALERT MetaTrader5 package is unavailable", flush=True)
         return 2
 
-    if not mt5.initialize():
-        print(f"ALERT mt5.initialize failed: {mt5.last_error()}", flush=True)
+    try:
+        connect_mt5(mt5)
+    except ConnectionError as exc:
+        print(f"ALERT {exc}", flush=True)
         return 2
 
     Config.SYMBOLS = _symbols()
@@ -115,8 +119,10 @@ def check_once(offline: bool = False) -> int:
 
         # MT5DataFetcher closes the terminal connection on context exit.
         # Reconnect before reading symbol specs and live positions.
-        if not mt5.initialize():
-            print(f"ALERT mt5 reconnect failed: {mt5.last_error()}", flush=True)
+        try:
+            connect_mt5(mt5)
+        except ConnectionError as exc:
+            print(f"ALERT {exc}", flush=True)
             return 2
 
         symbols = mgr.symbols

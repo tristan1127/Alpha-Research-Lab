@@ -109,11 +109,11 @@ Alpha-Research-Lab/
 | `run.py` | Legacy Integration | 原 MT5 实盘入口，直接调用 runner，macOS 快速指南仍引用该文件。 |
 | `prune_features.py` | Unknown / Dependency-Sensitive | 写入根目录的 `active_features.json` 会影响特征白名单和公式词表。 |
 | `backtest_all_groups.py`、`backtest_detailed.py` | Unknown / Dependency-Sensitive | 基线导入触发 `KeyError: 'metals_comm'`。主流程还可能从旧 checkpoint 覆盖金属组策略。 |
-| `run_v1_backtest.py` | Legacy Experiment | 顶层立即初始化 MT5 并拉取行情，无法在安全条件下验证原有入口。 |
-| `save_metals_best.py` | Unknown / Dependency-Sensitive | 导入时可覆盖交易 runner 消费的金属组策略，且将脚本目录写进策略元数据。 |
-| `_test_tqsdk_login.py` | Legacy Integration | 顶层登录探针含疑似硬编码凭据。 |
-| `download_pvc_5m.py`、`fetch_all_domestic_futures.py`、`fetch_rubber_data.py`、`fetch_rubber_full.py`、`verify_data_integrity.py` | Data Utility | 存在硬编码账户回退，运行时连接 TqSdk 并读取或更新历史数据。 |
-| `times.py` | Legacy Experiment | Tushare 历史训练与回测实验，含疑似硬编码 API token。 |
+| `run_v1_backtest.py` | Legacy Experiment | 显式运行会初始化 MT5 并拉取行情。Phase 3 将操作移到主函数。 |
+| `save_metals_best.py` | Unknown / Dependency-Sensitive | 显式运行可覆盖交易 runner 消费的金属组策略，且将脚本目录写进策略元数据。 |
+| `_test_tqsdk_login.py` | Legacy Integration | 显式运行的 TqSdk 登录探针，使用进程环境凭据。 |
+| `download_pvc_5m.py`、`fetch_all_domestic_futures.py`、`fetch_rubber_data.py`、`fetch_rubber_full.py`、`verify_data_integrity.py` | Data Utility | 显式运行时连接 TqSdk 并读取或更新历史数据，使用进程环境凭据。 |
+| `times.py` | Legacy Experiment | Tushare 历史训练与回测实验，在缺少本地缓存时使用进程环境 token。 |
 
 ## 验证范围
 
@@ -150,4 +150,4 @@ python -m pytest -q tests/unit tests/property tests/smoke \
 
 - 历史脚本中仍保留 Windows 绝对路径、可选 SDK、导入即执行以及会覆盖策略或行情的行为。`legacy/` 及 `tools/` 包含历史工具，目录位置不代表它们安全可运行。使用显式 `tests/` 范围执行自动测试，仓库的 `scripts/test_*.py` 中仍有会启动训练或修改运行产物的手工脚本。
 - 金属组配置缺失会使两个旧回测脚本在导入阶段失败。当前主入口的研究口径与旧脚本的回测算法各自保留。
-- TqSdk 疑似明文登录凭据涉及 `_test_tqsdk_login.py`、`download_pvc_5m.py`、`fetch_all_domestic_futures.py`、`fetch_rubber_data.py`、`fetch_rubber_full.py`、`verify_data_integrity.py`、`web/settings.py`、`web/data_sources/domestic_futures_source.py`、`web_settings.example.json`。`times.py` 包含疑似明文 Tushare token。有效性未验证。如已无法确认凭据失效，应撤销或轮换，并单独处理源代码及已发布历史中的遗留内容。
+- Phase 3 清理了上述 TqSdk/Tushare 入口的明文凭据和认证回退。旧提交和日志的风险及轮换事项见 [Phase 3 安全审查](phase3_stabilization.md)。
