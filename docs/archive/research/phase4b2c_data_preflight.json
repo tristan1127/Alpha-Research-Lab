@@ -1,0 +1,25 @@
+{
+  "protocol": "spy_development_v1",
+  "vocab_version": "v9217a2c0d91a",
+  "feature_semantics_version": "recursive_ema_jump_warmup_v1",
+  "training_objective": "approximate_log_pnl_v5_sign_safe_episodes_entropy",
+  "accounting_version": "cash_units_v2",
+  "git_commit": "1d7565441f5d531101400b141d9fea71c4a49d74",
+  "code_sha256": "be459c1c12d7641aec3e71e983aebd5fb298a723b72bf667b8788ac173b4f406",
+  "preflight_sha256": "b1964a64222643b31e6bb1c8b41015494f14cf6bf4b5cc1ce4b62250ae7c22c6",
+  "pilot_helper_sha256": "11a01fc2223f908d994ca5de573091d4e9a67abd9cbfbedb30c0aae2d21f988e",
+  "baseline_helper_sha256": "c209d6e681df54585234c765af80ac67ee803617d8c4fc4fd229af2dd842d867",
+  "runner_sha256": "c149328e917e1d9efa5ff0eb1c90960c7c16b31288f58104c3f6b243c37dc2ce",
+  "market_access": "offline_preseal_custodian_bundle",
+  "status": "blocked",
+  "blockers": [
+    "Missing verified licensed pre-2024 SPY bundle and custodian bundle SHA-256"
+  ],
+  "historical_pilot": {
+    "executed_git_commit": "67bf884f39f1b679f076198b7545cae1e17e2941",
+    "delivery_git_commit": "978d9eb633740280f86f8282c73b81ef14b56d34",
+    "code_sha256": "be459c1c12d7641aec3e71e983aebd5fb298a723b72bf667b8788ac173b4f406",
+    "runner_sha256": "42b26061666f0d5feda6e20c291b1f84a914d6607512b82087ca52f43c54930c",
+    "manifest_sha256": "bdcb235d4949af81a9852414f1ca53e71ab92c8660d52cbf44d19c512016de65"
+  }
+}
