@@ -1,0 +1,1325 @@
+import copy
+import heapq
+import json
+import math
+import os
+import pathlib
+import random
+import sys
+
+import torch
+
+# ── 并行评估线程配置（必须在第一个张量操作前设置）──────────────────────────
+# torch.set_num_interop_threads 一旦有任何张量 op 就锁定，所以紧跟 import torch。
+# 策略：与 MT5_AlphaGPT 一致——保持 intra_threads=full cores，让 PyTorch 内部
+# 多线程处理大张量；同时开 8 workers 并行评估不同公式。
+# PyTorch 的 intra-op 线程在执行期间会释放 GIL，允许多个 worker 真正并行。
+_PHYS_CORES = os.cpu_count() or 4
+_EVAL_WORKERS = min(_PHYS_CORES, 8)
+_INTRA = _PHYS_CORES  # 保持满线程，不做 phys // workers
+try:
+    torch.set_num_interop_threads(_EVAL_WORKERS)
+except RuntimeError:
+    pass  # 已被锁定
+torch.set_num_threads(_INTRA)
+
+import torch.nn.functional as F
+from torch.distributions import Categorical
+from tqdm import tqdm
+
+from .config import ModelConfig
+from data_pipeline.validation import assert_training_only, training_fold, DEFAULT_HOLDOUT_START
+from .alphagpt import AlphaGPT, NewtonSchulzLowRankDecay, StableRankMonitor
+from .vm import StackVM
+from .backtest import MT5Backtest, apply_multiplier, estimate_periods_per_year
+from .vocab import FORMULA_VOCAB, FeatureSchemaError, artifact_versions, verify_checkpoint_vocabulary
+
+# P3：冠军在场时间稳健性校验所需
+try:
+    from strategy_manager.signal import compute_target_positions_stateless
+except ImportError:
+    # 兼容无 strategy_manager 的测试环境
+    def compute_target_positions_stateless(factors):  # type: ignore
+        import torch as _torch
+        return _torch.sign(_torch.tanh(factors))
+
+try:
+    from config import Config as _RootConfig
+    _STRATEGY_FILE  = _RootConfig.STRATEGY_FILE
+    _CHECKPOINT_DIR = pathlib.Path(getattr(_RootConfig, 'CHECKPOINT_DIR', 'checkpoints'))
+except ImportError:
+    _STRATEGY_FILE  = "best_mt5_strategy.json"
+    _CHECKPOINT_DIR = pathlib.Path("checkpoints")
+
+
+def _strategy_file_for_symbol(symbol: str | None) -> str:
+    """返回该品种对应的策略文件路径。
+
+    单品种训练时使用 strategies/best_{symbol}.json，
+    多品种/未指定品种时回退到默认路径。
+    """
+    if symbol:
+        return str(pathlib.Path("strategies") / f"best_{symbol}.json")
+    return _STRATEGY_FILE
+
+
+def _fallback_data_file_for_symbol(symbol: str) -> tuple[str | None, str | None]:
+    """Read web_settings.json last_data_file when strategy JSON lacks data_file."""
+    settings_path = pathlib.Path("web_settings.json")
+    if not settings_path.exists():
+        return None, None
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        last = str(settings.get("last_data_file") or "").strip()
+    except (json.JSONDecodeError, OSError):
+        return None, None
+    if not last:
+        return None, None
+    p = pathlib.Path(last)
+    if not p.exists():
+        return None, None
+    try:
+        from data_pipeline.parquet_manager import inspect_parquet_file
+
+        info = inspect_parquet_file(str(p.resolve()))
+    except Exception:
+        return str(p.resolve()), None
+    if info.get("symbol") != symbol:
+        return None, None
+    return str(p.resolve()), info.get("timeframe")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Walk-Forward 折叠构建
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _build_walk_forward_folds(T: int, n_folds: int = 5, gap: int = 20) -> list[dict]:
+    """构建具有真实 purge gap 的滚动训练/验证窗口。
+
+    将时间序列划分为 n_folds 个等长块，各块之间保留 gap 根 K 线。
+    每一折用前一块训练、后一块验证；train_start 会随折数推进。
+    绝不静默将指定 gap 缩为 0：数据不足时退化为单个全量折，
+    调用方会将其标记为非 Walk-Forward，不能声称样本外验证。
+    注意：这些验证折仍参与因子筛选，最终性能需要另留 untouched holdout。
+    """
+    if T < 0 or n_folds < 2 or gap < 0:
+        raise ValueError("T must be nonnegative, n_folds >= 2 and gap >= 0")
+    fallback = [{"train_start": 0, "train_end": T,
+                 "val_start": 0, "val_end": T, "gap": 0}]
+    # 先从总长度中预留 n_folds-1 段 gap，再均分训练/验证块。
+    # 保证每块至少有 2 根 K 线且不短于 gap，避免极薄的伪验证窗口。
+    fold_size = (T - gap * (n_folds - 1)) // n_folds
+    if fold_size < max(2, gap):
+        return fallback
+
+    stride = fold_size + gap
+    folds = []
+    for k in range(1, n_folds):
+        train_start = (k - 1) * stride
+        train_end = train_start + fold_size
+        val_start = train_end + gap
+        val_end = val_start + fold_size
+        if val_end > T:
+            break
+        folds.append({"train_start": train_start, "train_end": train_end,
+                      "val_start": val_start, "val_end": val_end, "gap": gap})
+    return folds or fallback
+
+
+
+def _repetition_penalty(formula: list[int]) -> float:
+    if not formula:
+        return 0.0
+    penalty, count = 0.0, 1
+    for i in range(1, len(formula)):
+        if formula[i] == formula[i - 1]:
+            count += 1
+            if count >= 2:
+                penalty += 0.3
+        else:
+            count = 1
+    return penalty
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ConstrainedSampler — 保证 100% 合法公式
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ConstrainedSampler:
+    def __init__(self, vocab_size: int, feat_offset: int, arity_map: dict[int, int],
+                 positive_only_ids: set[int] | None = None):
+        self.vocab_size  = vocab_size
+        self.feat_offset = feat_offset
+        self.arity_map   = arity_map
+        self.delta: dict[int, int] = {}
+        for tid in range(vocab_size):
+            if tid < feat_offset:
+                self.delta[tid] = 1
+            else:
+                a = arity_map.get(tid, 1)
+                self.delta[tid] = 1 - a
+        # 恒正算子 token id 集合（用于算子链约束）
+        self.positive_only_ids = positive_only_ids or set()
+        # 构建感染传播/恢复算子 id 集合
+        from .vm import INFECTED_PROPAGATING_OPS, SIGN_RESTORE_OPS
+        from .ops import OPS_CONFIG as _ops
+        self.infected_propagating_ids = set()
+        self.sign_restore_ids = set()
+        for i, cfg in enumerate(_ops):
+            tid = i + feat_offset
+            if cfg[0] in INFECTED_PROPAGATING_OPS:
+                self.infected_propagating_ids.add(tid)
+            if cfg[0] in SIGN_RESTORE_OPS:
+                self.sign_restore_ids.add(tid)
+
+    def valid_mask(self, stack_depth: int, step_idx: int,
+                   total_steps: int, device: torch.device,
+                   prev_token: int | None = None,
+                   infected_chain_len: int = 0) -> torch.Tensor:
+        remaining = total_steps - step_idx
+        mask = torch.ones(self.vocab_size, dtype=torch.bool, device=device)
+        for tid in range(self.vocab_size):
+            d         = self.delta[tid]
+            new_depth = stack_depth + d
+            if new_depth < 1:
+                mask[tid] = False;  continue
+            min_future = new_depth + (remaining - 1) * (-2)
+            max_future = new_depth + (remaining - 1) * 1
+            if 1 < min_future or 1 > max_future:
+                mask[tid] = False
+            # ── 算子链约束（感染模型）──────────────────────────────
+            # 如果已感染且感染链 >= 2，禁止再使用传播算子
+            # （允许恢复算子和非传播算子如 ADD/SUB/MUL）
+            if infected_chain_len >= 2 and tid in self.infected_propagating_ids:
+                mask[tid] = False
+            # 如果已感染且感染链 >= 3，禁止所有算子（强制恢复或结束）
+            # 实际上不禁止恢复算子，只禁止传播和恒正算子
+            if infected_chain_len >= 3:
+                if tid in self.infected_propagating_ids or tid in self.positive_only_ids:
+                    mask[tid] = False
+        if not mask.any():
+            for tid in range(self.vocab_size):
+                if stack_depth + self.delta[tid] >= 1:
+                    mask[tid] = True
+        return mask
+
+    def apply_mask_to_logits(self, logits: torch.Tensor, stack_depths: list[int],
+                              step_idx: int, total_steps: int,
+                              prev_tokens: list[int | None] | None = None,
+                              infected_chain_lens: list[int] | None = None,
+                              *, legal_masks: list[torch.Tensor] | None = None) -> torch.Tensor:
+        masked = logits.clone()
+        device = logits.device
+        for b, depth in enumerate(stack_depths):
+            prev_t = prev_tokens[b] if prev_tokens else None
+            icl = infected_chain_lens[b] if infected_chain_lens else 0
+            vmask = self.valid_mask(depth, step_idx, total_steps, device,
+                                    prev_token=prev_t, infected_chain_len=icl)
+            if legal_masks is not None:
+                legal_masks.append(vmask)
+            masked[b][~vmask] = -1e9
+        return masked
+
+    def update_infection(self, token: int, infected_chain_len: int) -> int:
+        """更新感染链长度，返回新的感染链长度。"""
+        if token in self.positive_only_ids:
+            return infected_chain_len + 1
+        elif token in self.sign_restore_ids:
+            return 0
+        elif token in self.infected_propagating_ids:
+            if infected_chain_len > 0:
+                return infected_chain_len + 1
+            return 0
+        return infected_chain_len  # 非传播/非恢复算子，不改变状态
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AlphaEngine — __init__ 与静态辅助方法
+# ─────────────────────────────────────────────────────────────────────────────
+
+class AlphaEngine:
+    def __init__(self, data_manager=None, use_lord_regularization=True,
+                 lord_decay_rate=1e-3, lord_num_iterations=5, n_folds: int = 5,
+                 target_symbol: str | None = None,
+                 holdout_start: str = DEFAULT_HOLDOUT_START):
+        self.data_manager  = data_manager
+        self.holdout_start = holdout_start
+        self.n_folds       = n_folds
+        self.target_symbol = target_symbol   # None = 多品种模式，str = 单品种模式
+        self.model   = AlphaGPT().to(ModelConfig.DEVICE)
+        self.opt     = torch.optim.AdamW(self.model.parameters(), lr=1e-3)
+
+        self.use_lord = use_lord_regularization
+        if self.use_lord:
+            self.lord_opt = NewtonSchulzLowRankDecay(
+                self.model.named_parameters(),
+                decay_rate=lord_decay_rate,
+                num_iterations=lord_num_iterations,
+                target_keywords=["attention", "qk_norm"],
+            )
+            self.rank_monitor = StableRankMonitor(
+                self.model, target_keywords=["in_proj", "out_proj", "qk_norm"]
+            )
+        else:
+            self.lord_opt = None
+            self.rank_monitor = None
+
+        self.vm = StackVM()
+        self.bt = MT5Backtest()
+
+        from .vocab import FORMULA_VOCAB as _v
+        self.sampler = ConstrainedSampler(
+            vocab_size=_v.size, feat_offset=_v.operator_offset,
+            arity_map=self.vm.arity_map,
+            positive_only_ids=self.vm.positive_only_ids
+        )
+
+        self.best_score   = -float('inf')
+        self.best_formula = None
+        self._best_snapshot: dict | None = None
+        self._best_train_score = -float('inf')
+
+        self.training_history = {
+            'step': [], 'avg_reward': [], 'best_score': [], 'val_score': [], 'stable_rank': []
+        }
+        self._restart_count      = 0
+        self.factor_pool: list[tuple[float, int, torch.Tensor]] = []
+        self._factor_pool_counter = 0
+
+        # Elite Replay pool: (train_reward, counter, formula_tokens, birth_step)
+        self._elite_pool: list[tuple[float, int, list[int], int]] = []
+        self._elite_counter = 0
+
+        # Adaptive restart state must depend on Training rewards only.
+        self._best_update_step = 0
+        self._stagnation_steps = 0
+
+        # Fix 3: EMA reward baseline
+        self._reward_ema: float | None = None
+        self._reward_ema_step: int = 0
+
+        # ── 并行评估线程池（CPU 利用率优化）──────────────────────────────
+        self._eval_pool = None
+        self._eval_workers = 1
+        if ModelConfig.PARALLEL_EVAL:
+            self._init_parallel_eval()
+
+    # ── 并行评估初始化 ──────────────────────────────────────────────────────
+
+    def _init_parallel_eval(self):
+        """初始化 ThreadPoolExecutor 用于并行公式评估。
+
+        PyTorch CPU 算子会释放 GIL，多个 worker 线程可以真正并行执行
+        vm.execute / bt.evaluate_fold 等纯张量计算。
+
+        线程配置（与 MT5_AlphaGPT 一致）：
+        - intra_threads = physical_cores（保持满，让大张量操作快）
+        - inter_threads = workers（允许多 worker 并行调度）
+        PyTorch 的 intra-op 线程池会自适应负载，不会真的 8×8=64 全跑满。
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
+        phys = _PHYS_CORES
+        workers = ModelConfig.EVAL_WORKERS
+        if workers <= 0:
+            workers = min(phys, 8)
+        intra = ModelConfig.EVAL_INTRA_THREADS
+        if intra <= 0:
+            intra = phys  # 保持满线程
+        # 线程已在模块 import 时设置，这里只确认
+        try:
+            torch.set_num_threads(intra)
+        except RuntimeError:
+            pass
+
+        self._eval_workers = workers
+        self._eval_pool = ThreadPoolExecutor(
+            max_workers=workers,
+            thread_name_prefix="alpha-eval",
+        )
+        print(f"[ParallelEval] workers={workers} intra_threads={intra} "
+              f"(physical_cores={phys})  pool={'ON' if workers > 1 else 'OFF'}",
+              flush=True)
+
+    # ── 单条公式评估任务（线程安全）───────────────────────────────────────
+
+    def _eval_formula_task(
+        self,
+        idx: int,
+        fml: list[int],
+        feat: torch.Tensor,
+        t_ret: torch.Tensor,
+        folds: list[dict],
+        use_wf: bool,
+        factor_pool_snapshot: list,
+    ) -> dict:
+        """评估单条公式（线程安全，可被多个 worker 并发调用）。
+
+        所有共享对象（self.vm, self.bt）在评估路径上都是只读的；
+        factor_pool 通过 snapshot 传入只读快照。
+        """
+        if not use_wf:
+            raise ValueError("Formula training requires explicit Train/Validation folds")
+
+        return self.score_formula(
+            idx, fml, feat, t_ret, folds, vm=self.vm, bt=self.bt, corr_adjust=self._apply_corr_penalty,
+        )
+
+    @staticmethod
+    def score_formula(idx, fml, feat, t_ret, folds, *, vm, bt, corr_adjust=None, score_validation=True):
+        """Score a fixed fold without constructing a model. A Train-only call needs no Validation bounds."""
+        try:
+            with torch.no_grad():
+                res = vm.execute(fml, feat)
+
+            if res is None:
+                return {'idx': idx, 'status': 'none', 'reward': -5.0,
+                        'val_score': -5.0, 'fml': fml}
+            train_end = folds[0]["train_end"]
+            if res[:, :train_end].std() < 1e-4:
+                return {'idx': idx, 'status': 'const', 'reward': -2.0,
+                        'val_score': -2.0, 'fml': fml}
+
+            with torch.no_grad():
+                fold_tr, fold_ic, val_windows = [], [], []
+                for fold in folds:
+                    start, end = fold["train_start"], fold["train_end"]
+                    if score_validation:
+                        val_start, val_end = fold["val_start"], fold["val_end"]
+                        position, turnover = bt._fold_positions(res, start, end, val_start, val_end)
+                        val_windows.append((position, turnover, slice(val_start, val_end)))
+                    else:
+                        position, turnover = bt._positions_and_turnover(res, start)
+                    tr_sc = bt._score_window(res, t_ret, position, turnover, slice(start, end))
+                    ic_m, _ = AlphaEngine._compute_ic(res[:, start:end], t_ret[:, start:end])
+                    fold_tr.append(ModelConfig.REWARD_ALPHA * AlphaEngine._apply_ic_gate(tr_sc, ic_m))
+                    fold_ic.append(ic_m.item())
+                ic_full, ic_stab_full = AlphaEngine._compute_ic(
+                    res[:, :train_end], t_ret[:, :train_end])
+
+            rp = _repetition_penalty(fml)
+            reward = torch.stack(fold_tr).mean()
+            if rp > 0:
+                reward = reward - rp
+            corr_slice = (folds[0]["train_start"], train_end)
+            if corr_adjust is not None:
+                reward = corr_adjust(reward, res, corr_slice)
+            result = {
+                'idx': idx, 'status': 'ok',
+                'reward': float(reward), 'val_score': None,
+                'ic_full': ic_full.item(), 'ic_stab': ic_stab_full.item(),
+                'ic_i': sum(fold_ic) / len(fold_ic), 'res': res, 'fml': fml,
+            }
+        except FeatureSchemaError:
+            raise
+        except Exception as e:
+            return {'idx': idx, 'status': 'error', 'reward': -5.0,
+                    'val_score': -5.0, 'fml': fml,
+                    'error': f'{type(e).__name__}: {e}'}
+
+        if not score_validation:
+            return result
+
+        try:
+            with torch.no_grad():
+                fold_val = []
+                for position, turnover, window in val_windows:
+                    score = bt._score_window(res, t_ret, position, turnover, window,
+                                             validation=True)
+                    ic, _ = AlphaEngine._compute_ic(res[:, window], t_ret[:, window])
+                    fold_val.append(AlphaEngine._apply_ic_gate(score, ic))
+                val_score = torch.stack(fold_val).mean()
+                if rp > 0:
+                    val_score = val_score - rp
+                if corr_adjust is not None:
+                    val_score = corr_adjust(val_score, res, corr_slice)
+                final_val = float(val_score)
+                if not math.isfinite(final_val):
+                    raise ValueError("Nonfinite Validation score")
+                result['val_score'] = final_val
+        except Exception as e:
+            result['validation_error'] = f'{type(e).__name__}: {e}'
+        return result
+
+    def _record_training_candidate(self, result: dict, step: int, train_end: int) -> None:
+        reward = result["reward"]
+        if reward > self._best_train_score:
+            self._best_train_score = reward
+            self._best_snapshot = copy.deepcopy(self.model.state_dict())
+            self._best_update_step = step
+            self._stagnation_steps = 0
+        self._update_elite_pool(reward, result["fml"], step)
+        self._update_factor_pool(reward, result["res"][:, :train_end].clone())
+
+    def _consider_validation_champion(self, result: dict, step: int) -> None:
+        score = result["val_score"]
+        if score is None or not score > self.best_score:
+            return
+        reward = result["reward"]
+        if reward > 0.5 and score < reward * 0.5:
+            tqdm.write(f"[过拟合跳过 @ 第{step}步] 验证={score:.3f} 训练={reward:.3f}")
+            return
+        try:
+            exposure = self.bt.positions(result["res"]).abs().mean().item()
+            if not math.isfinite(exposure):
+                raise ValueError("Nonfinite champion exposure")
+        except Exception as e:
+            tqdm.write(f"[Validation @ {step}] champion exposure failed: {type(e).__name__}: {e}")
+            return
+        if exposure < 0.05:
+            tqdm.write(f"[稀疏跳过 @ 第{step}步] 验证={score:.3f} 暴露度={exposure:.1%}")
+            return
+        old_score = self.best_score
+        self.best_score = score
+        self.best_formula = result["fml"]
+        self._save_strategy_live()
+        tqdm.write(f"[!] 新最优 @ 第{step}步: 验证={score:.3f} "
+                   f"(原 {old_score:.3f}，+{score-old_score:.3f}) "
+                   f"IC={result.get('ic_i', 0.0):.4f} 暴露度={exposure:.1%} | "
+                   f"{self.best_formula}\n    {self._decode_formula(self.best_formula)}")
+
+    @staticmethod
+    def _entropy_floor_loss(mean_ent: torch.Tensor) -> torch.Tensor:
+        if ModelConfig.ENTROPY_FLOOR:
+            gap = torch.relu(ModelConfig.ENTROPY_FLOOR_THRESH - mean_ent)
+            return ModelConfig.ENTROPY_FLOOR_LAMBDA * gap
+        return mean_ent.new_zeros(())
+
+    # ── IC computation ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _compute_ic(factor: torch.Tensor, target_ret: torch.Tensor
+                    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """时序 IC（每品种内部 factor[t] vs already-forward target_ret[t]）的均值与稳定性。
+
+        对 5 品种宇宙，时序 IC 比横截面 IC 统计意义更强。
+        """
+        N, T = factor.shape
+        if T < 2:
+            z = torch.zeros(1, device=factor.device)
+            return z, z
+
+        ic_list = []
+        for n in range(N):
+            x  = factor[n]
+            y  = target_ret[n]
+            xm = x - x.mean()
+            ym = y - y.mean()
+            sx = (xm ** 2).mean().sqrt()
+            sy = (ym ** 2).mean().sqrt()
+            if sx < 1e-6 or sy < 1e-6:
+                continue
+            ic = (xm * ym).mean() / (sx * sy + 1e-8)
+            ic_list.append(ic)
+
+        if not ic_list:
+            z = torch.zeros(1, device=factor.device)
+            return z, z
+
+        ic_tensor = torch.stack(ic_list)
+        ic_mean   = ic_tensor.mean()
+        ic_stab   = (ic_mean / (ic_tensor.std(unbiased=False) + 1e-6)
+                     if ic_tensor.numel() >= 2
+                     else torch.zeros(1, device=factor.device))
+        return ic_mean, ic_stab
+
+    # ── IC gate: direction-based, dimension-agnostic ──────────────────────────
+
+    @staticmethod
+    def _apply_ic_gate(reward: torch.Tensor, ic_mean) -> torch.Tensor:
+        """IC 门控：用 IC 符号而非量值调整 reward，完全规避量纲问题。
+        IC > thresh  → 按 IC_GATE_MULT 提高分数
+        IC < -thresh → 按 IC_NEG_MULT 降低分数
+        |IC| ≤ thresh→ 不修改                  (噪声区)
+        """
+        ic_val = ic_mean.item() if isinstance(ic_mean, torch.Tensor) else float(ic_mean)
+        t = ModelConfig.IC_GATE_THRESH
+        if ic_val > t:
+            return apply_multiplier(reward, ModelConfig.IC_GATE_MULT)
+        elif ic_val < -t:
+            return apply_multiplier(reward, ModelConfig.IC_NEG_MULT)
+        return reward
+
+
+    # ── Elite pool ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _dedup_elite_pool(
+        pool: list[tuple[float, int, list[int], int]]
+    ) -> list[tuple[float, int, list[int], int]]:
+        """对精英池去重：相同 tokens 只保留得分最高的一条，重建最小堆。"""
+        best: dict[str, tuple[float, int, list[int], int]] = {}
+        for sc, cnt, toks, birth in pool:
+            key = str(toks)
+            if key not in best or sc > best[key][0]:
+                best[key] = (sc, cnt, toks, birth)
+        deduped = list(best.values())
+        heapq.heapify(deduped)
+        return deduped
+
+    def _update_elite_pool(self, val_score: float, formula: list[int], step: int = 0) -> None:
+        """维护精英公式池（最小堆，Top-ELITE_POOL_SIZE 个历史最优公式，自动去重）。
+
+        去重逻辑：若 formula 已在池中，只在新得分更高时原地更新，不插入重复副本。
+        这防止了单一公式垄断 elite pool，保持多样性。
+        新增：记录 birth_step 用于 elite decay。
+        """
+        k = ModelConfig.ELITE_POOL_SIZE
+
+        # 检查是否已有相同公式
+        for idx, (sc, cnt, toks, birth) in enumerate(self._elite_pool):
+            if toks == formula:
+                if val_score <= sc:
+                    return  # 已有更高分的相同公式，不更新
+                # 分数更高：从堆中移除旧条目，插入新条目
+                self._elite_pool[idx] = self._elite_pool[-1]
+                self._elite_pool.pop()
+                heapq.heapify(self._elite_pool)  # O(k)，k≤20，可接受
+                break
+
+        entry = (val_score, self._elite_counter, list(formula), step)
+        self._elite_counter += 1
+        if len(self._elite_pool) < k:
+            heapq.heappush(self._elite_pool, entry)
+        elif val_score > self._elite_pool[0][0]:
+            heapq.heapreplace(self._elite_pool, entry)
+
+    # ── Factor pool ───────────────────────────────────────────────────────────
+
+    def _update_factor_pool(self, val_score: float, factor: torch.Tensor) -> None:
+        k     = ModelConfig.FACTOR_TOP_K
+        f_gpu = factor.detach()
+        entry = (val_score, self._factor_pool_counter, f_gpu)
+        self._factor_pool_counter += 1
+        if len(self.factor_pool) < k:
+            heapq.heappush(self.factor_pool, entry)
+        elif val_score > self.factor_pool[0][0]:
+            heapq.heapreplace(self.factor_pool, entry)
+
+    def _apply_corr_penalty(
+        self,
+        reward: torch.Tensor,
+        factor: torch.Tensor,
+        train_slice: tuple[int, int] | None = None,
+    ) -> torch.Tensor:
+        """相关性惩罚：与因子池中已有因子的相关性超过阈值则惩罚 reward。
+
+        P1-6 修复：相关性只在 train 切片上计算，避免含 val 段数据泄漏。
+        train_slice=None 时回退到整段（向后兼容）。
+        """
+        if not self.factor_pool:
+            return reward
+        # P1-6: 相关性只在 train 切片上计算，避免 val 信息泄漏
+        if train_slice is not None:
+            s, e = train_slice
+            f = factor.detach()[:, s:e]
+        else:
+            f = factor.detach()
+        f_flat = f.reshape(-1).float()
+        if f_flat.std() < 1e-4:
+            return reward
+        # 因子池中的历史因子也按相同切片取（若形状一致）
+        pool_vecs_list = []
+        for _, _cnt, pf in self.factor_pool:
+            pf_t = pf.detach()
+            if train_slice is not None and pf_t.shape[1] >= factor.shape[1]:
+                pf_t = pf_t[:, s:e]
+            pool_vecs_list.append(pf_t.reshape(-1).float())
+        if not pool_vecs_list:
+            return reward
+        pool_vecs = torch.stack(pool_vecs_list, dim=0)
+        f_c  = f_flat - f_flat.mean()
+        p_c  = pool_vecs - pool_vecs.mean(dim=1, keepdim=True)
+        cov  = (p_c * f_c).sum(dim=1)
+        sx   = f_c.norm() + 1e-8
+        sy   = p_c.norm(dim=1) + 1e-8
+        corr = (cov / (sx * sy)).abs()
+        if (corr > ModelConfig.CORR_THRESHOLD).any():
+            reward = apply_multiplier(reward, ModelConfig.CORR_PENALTY)
+        return reward
+
+    def _distribution_stats(self, prev_dist=None):
+        """计算模型初始位置（zero prefix）token 分布的细化指标，用于判断 H 不变时
+        分布是否真的在变化。
+        """
+        vocab_size = FORMULA_VOCAB.size
+        with torch.no_grad():
+            inp = torch.zeros((1, 1), dtype=torch.long,
+                              device=ModelConfig.DEVICE)
+            logits, _, _ = self.model(inp)
+            logits = self.sampler.apply_mask_to_logits(
+                logits, [0], 0, ModelConfig.MAX_FORMULA_LEN
+            )
+            dist = F.softmax(logits, dim=-1).squeeze(0)
+            ent = -(dist * torch.log(dist + 1e-12)).sum().item()
+            log_v = math.log(vocab_size)
+            kl_uniform = log_v - ent
+            top1 = dist.max().item()
+            top5 = dist.topk(5, dim=-1).values.sum().item()
+            eff_vocab = math.exp(ent)
+            prob_std = dist.std(unbiased=False).item()
+            kl_prev = 0.0
+            if prev_dist is not None:
+                kl_prev = (
+                    dist * (torch.log(dist + 1e-12) -
+                            torch.log(prev_dist.to(dist.device) + 1e-12))
+                ).sum().item()
+        return {
+            'dist': dist.cpu(),
+            'entropy': ent,
+            'kl_uniform': kl_uniform,
+            'top1_prob': top1,
+            'top5_prob': top5,
+            'eff_vocab': eff_vocab,
+            'prob_std': prob_std,
+            'kl_prev': kl_prev,
+        }
+
+    def _sample_formula_batch(self, count: int, *, replay=None, legal_counts=None):
+        """Run the constrained policy, sampling new tokens or teacher forcing a replay."""
+        device = ModelConfig.DEVICE
+        length = ModelConfig.MAX_FORMULA_LEN
+        inputs = torch.zeros((count, 1), dtype=torch.long, device=device)
+        forced = torch.tensor(replay, dtype=torch.long, device=device) if replay is not None else None
+        actions, log_probs, entropies = [], [], []
+        depths, previous, infections = [0] * count, [None] * count, [0] * count
+        for step in range(length):
+            logits, _, _ = self.model(inputs)
+            masks = [] if legal_counts is not None else None
+            logits = self.sampler.apply_mask_to_logits(
+                logits, depths, step, length, previous, infections, legal_masks=masks,
+            )
+            distribution = Categorical(logits=logits)
+            action = distribution.sample() if forced is None else forced[:, step]
+            log_probs.append(distribution.log_prob(action))
+            entropies.append(distribution.entropy())
+            actions.append(action)
+            inputs = torch.cat([inputs, action.unsqueeze(1)], dim=1)
+            for row, token in enumerate(action.tolist()):
+                depths[row] += self.sampler.delta[token]
+                previous[row] = token
+                infections[row] = self.sampler.update_infection(token, infections[row])
+            if masks is not None:
+                legal_counts.append([int(mask.sum()) for mask in masks])
+        return torch.stack(actions, dim=1), log_probs, entropies
+
+    def _sample_elites(self, step: int, count: int, *, rng=random, log=False):
+        """Draw from the Training-ranked heap with the existing temperature and age decay."""
+        if not self._elite_pool or count <= 0:
+            return []
+        scores = [entry[0] for entry in self._elite_pool]
+        ages = [max(0, step - entry[3]) for entry in self._elite_pool]
+        half_life = max(1, ModelConfig.ELITE_DECAY_HALF_LIFE)
+        weights = [0.5 ** (age / half_life) if ModelConfig.ELITE_DECAY else 1.0 for age in ages]
+        lo, hi = min(scores), max(scores)
+        normalized = [(s - lo) / (hi - lo + 1e-8) for s in scores] if hi > lo else [1.0] * len(scores)
+        temperature = 0.5
+        weighted = [w * (2.0 ** (score / temperature)) for w, score in zip(weights, normalized)]
+        total = sum(weighted)
+        indices = rng.choices(range(len(scores)), weights=[w / total for w in weighted], k=count)
+        if log and step % 100 == 0:
+            tqdm.write(
+                f"[精英回放 @ 第{step}步] 池大小={len(self._elite_pool)} "
+                f"平均衰减={sum(weights) / len(weights):.3f} 最大龄期={max(ages)} "
+                f"龄期列表={sorted(ages)} 抽样分数={[f'{scores[i]:.3f}' for i in indices[:3]]}"
+            )
+        return [self._elite_pool[i][2] for i in indices]
+
+    def _reinforce_step(self, rewards, n_new, n_elite, lp_new, ent_new, lp_elite, ent_elite):
+        """Apply the approved REINFORCE objective to one batch of Training rewards."""
+        batch_mean = rewards.mean().item()
+        batch_std = rewards.std().clamp(min=0.1)
+        baseline = batch_mean
+        if ModelConfig.REWARD_EMA_BASELINE and self._reward_ema_step >= ModelConfig.REWARD_EMA_WARMUP:
+            baseline = self._reward_ema
+        adv = (rewards - baseline) / (batch_std + 1e-5)
+        if self._reward_ema is None:
+            self._reward_ema = batch_mean
+        else:
+            decay = ModelConfig.REWARD_EMA_DECAY
+            self._reward_ema = decay * self._reward_ema + (1.0 - decay) * batch_mean
+        self._reward_ema_step += 1
+        adv_new, adv_elite = adv[:n_new], adv[n_new:]
+
+        policy_loss = torch.zeros(1, device=rewards.device)
+        for lp in lp_new:
+            policy_loss += (-lp * adv_new).mean()
+        if adv_elite.shape[0] > 0:
+            for lp in lp_elite:
+                if lp.shape[0] == adv_elite.shape[0]:
+                    policy_loss += (-lp * adv_elite * ModelConfig.ELITE_REWARD_SCALE).mean()
+
+        mean_ent_new = torch.stack(ent_new).mean() if ent_new else torch.zeros(1, device=rewards.device)
+        mean_ent = mean_ent_new
+        if ent_elite:
+            mean_ent_elite = torch.stack(ent_elite).mean()
+            mean_ent = (mean_ent_new * n_new + mean_ent_elite * n_elite) / (n_new + n_elite)
+        ent_val = mean_ent.item()
+        ent_coeff = ModelConfig.ENTROPY_COEFF_MAX / ((1.0 + ent_val) ** ModelConfig.ENTROPY_COEFF_POWER)
+        ent_floor_loss = self._entropy_floor_loss(mean_ent)
+        loss = policy_loss - ent_coeff * mean_ent + ent_floor_loss
+
+        self.opt.zero_grad()
+        loss.backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
+        self.opt.step()
+        if self.use_lord:
+            self.lord_opt.step()
+        return {
+            "mean_reward": batch_mean, "reward_baseline": baseline, "policy_loss": policy_loss.item(),
+            "mean_entropy": ent_val, "entropy_coefficient": ent_coeff,
+            "entropy_floor_loss": ent_floor_loss.item(), "gradient_norm_preclip": grad_norm.item(),
+            "loss": loss.item(),
+        }
+
+    # ── Main training loop ────────────────────────────────────────────────────
+
+    def train(self, start_step: int = 0, end_step: int | None = None,
+              migration_hook=None, verbose_header: bool = True):
+        if self.data_manager is None:
+            raise RuntimeError("AlphaEngine requires a data_manager.")
+
+        assert_training_only(self.data_manager, self.holdout_start)
+
+        if end_step is None:
+            end_step = ModelConfig.TRAIN_STEPS
+
+        if verbose_header:
+            print("开始 Alpha 因子挖掘训练" +
+                  ("（含 LoRD 正则化）..." if self.use_lord else "..."))
+            print(f"   策略熵: 坍塌阈值={ModelConfig.ENTROPY_COLLAPSE_THRESH}  "
+                  f"系数上限={ModelConfig.ENTROPY_COEFF_MAX}  "
+                  f"连续坍塌步数={ModelConfig.ENTROPY_COLLAPSE_STEPS}")
+            print(f"   精英回放: 比例={ModelConfig.ELITE_REPLAY_FRAC}  "
+                  f"池大小={ModelConfig.ELITE_POOL_SIZE}")
+            print(f"   IC门控: 阈值±{ModelConfig.IC_GATE_THRESH}  "
+                  f"正向×{ModelConfig.IC_GATE_MULT}  负向×{ModelConfig.IC_NEG_MULT}")
+            print(f"   最大重启: {ModelConfig.MAX_RESTARTS}  "
+                  f"噪声={ModelConfig.RESTART_NOISE}")
+
+        T     = self.data_manager.target_ret.shape[1]
+        folds = [training_fold(T, gap=getattr(ModelConfig, "WF_GAP", 20))]
+        use_wf = True
+        if verbose_header:
+            if use_wf:
+                print(f"   滚动验证: {len(folds)} 折  共 {T} 根K线")
+                for k, f in enumerate(folds):
+                    print(f"  第{k+1}折: 训练[{f['train_start']},{f['train_end']}) "
+                          f"间隔={f['gap']} 验证[{f['val_start']},{f['val_end']})")
+            else:
+                print(f"   退化为全量评估（共 {T} 根K线）")
+
+        # 因果安全：features.py 的 _robust_norm 已改为滚动因果实现
+        # 每个 t 的归一化参数只用 [t-w+1..t]，walk-forward 折叠切片无泄露
+        feat  = self.data_manager.feat_tensor.to(ModelConfig.DEVICE)
+        FORMULA_VOCAB.verify_features(feat)
+        t_ret = self.data_manager.target_ret.to(ModelConfig.DEVICE)
+        if feat.shape[::2] != t_ret.shape:
+            raise FeatureSchemaError("Feature rows or time axis differ from target returns")
+
+        # 数据驱动年化因子：按训练数据的实际时间戳估计每年 bar 数，
+        # 替代 MT5Backtest 默认的 H1=6240。A 股日线/15min、加密日线等
+        # 非 H1 周期不再被按 H1 年化（否则 Sharpe/年化收益被放大数倍）。
+        _dm_raw = getattr(self.data_manager, "raw_dict", None) or {}
+        _dm_time = _dm_raw.get("time", None)
+        if _dm_time is not None:
+            try:
+                _ppy = estimate_periods_per_year(_dm_time[:, :folds[0]["train_end"]])
+                if _ppy != self.bt.periods_per_year:
+                    if verbose_header:
+                        print(f"   年化因子: {_ppy} bar/年（按数据周期自动估计）")
+                    self.bt.periods_per_year = _ppy
+            except Exception:
+                pass  # 估计失败则保留默认 6240
+
+        bs      = ModelConfig.BATCH_SIZE
+        n_elite = max(1, int(bs * ModelConfig.ELITE_REPLAY_FRAC))
+        n_new   = bs - n_elite
+
+        remaining = end_step - start_step
+        if remaining <= 0:
+            print(f"[训练] 起始步 {start_step} 已达目标步 {end_step}，无需继续训练。")
+            return
+
+        # 非交互/重定向输出时关闭 tqdm 进度条，避免进度条刷屏把自定义日志淹掉。
+        # tqdm.write 仍然可用，详细 step 日志会继续输出。
+        pbar               = tqdm(range(start_step, end_step),
+                                  total=end_step,
+                                  initial=start_step,
+                                  disable=not sys.stderr.isatty(),
+                                  leave=False,
+                                  mininterval=5.0)
+        low_entropy_streak = 0
+        prev_init_dist     = None  # 用于计算相邻步分布差异 KL
+
+        for step in pbar:
+            # ── Parts A/B: Sample new formulas and teacher-force replay ──
+            seqs_new, lp_new, ent_new = self._sample_formula_batch(n_new)
+            elite_formulas = self._sample_elites(step, n_elite, log=True) or seqs_new[:n_elite].tolist()
+            lp_elite, ent_elite = [], []
+            if elite_formulas:
+                _, lp_elite, ent_elite = self._sample_formula_batch(len(elite_formulas), replay=elite_formulas)
+
+            # ── Part C: Evaluate all formulas (并行评估) ────────────────
+            all_fmls = seqs_new.tolist() + elite_formulas
+            tot      = len(all_fmls)
+            rewards    = torch.zeros(tot, device=ModelConfig.DEVICE)
+            val_scores = torch.zeros(tot, device=ModelConfig.DEVICE)
+
+            ok_cnt = none_cnt = const_cnt = 0
+            validation_failures = 0
+            bic, bis, bsor = [], [], []
+
+            # factor_pool 快照：所有 worker 看到同一份只读视图
+            factor_pool_snapshot = list(self.factor_pool)
+
+            # 并行提交所有公式评估任务
+            if self._eval_pool is not None and self._eval_workers > 1 and tot > 1:
+                from concurrent.futures import ThreadPoolExecutor
+                futures = [
+                    self._eval_pool.submit(
+                        self._eval_formula_task, i, fml, feat, t_ret,
+                        folds, use_wf, factor_pool_snapshot,
+                    )
+                    for i, fml in enumerate(all_fmls)
+                ]
+                results_by_idx: dict[int, dict] = {}
+                for fut in futures:
+                    r = fut.result()
+                    results_by_idx[r['idx']] = r
+                results = [results_by_idx[i] for i in range(tot)]
+            else:
+                # 串行回退
+                results = [
+                    self._eval_formula_task(
+                        i, fml, feat, t_ret,
+                        folds, use_wf, factor_pool_snapshot,
+                    )
+                    for i, fml in enumerate(all_fmls)
+                ]
+
+            # ── 串行后处理：写入 rewards/val_scores，更新冠军/池 ─────────
+            for r in results:
+                i = r['idx']
+                status = r.get('status', 'error')
+                rewards[i] = r['reward']
+                final_val = r['val_score']
+                if final_val is None:
+                    val_scores[i] = float('nan')
+                    validation_failures += 1
+                    tqdm.write(f"[Validation @ {step}] formula {r['fml']}: {r['validation_error']}")
+                else:
+                    val_scores[i] = final_val
+                    bsor.append(final_val)
+
+                if status == 'none':
+                    none_cnt += 1
+                    bic.append(0.0); bis.append(0.0)
+                    continue
+                if status == 'const':
+                    const_cnt += 1
+                    bic.append(0.0); bis.append(0.0)
+                    continue
+                if status == 'error':
+                    none_cnt += 1
+                    bic.append(0.0); bis.append(0.0)
+                    continue
+
+                ok_cnt += 1
+                bic.append(r['ic_full']); bis.append(r['ic_stab'])
+                self._record_training_candidate(r, step, folds[0]["train_end"])
+                self._consider_validation_champion(r, step)
+
+
+            # ── Part D: REINFORCE gradient update ────────────────────
+            update = self._reinforce_step(rewards, n_new, n_elite, lp_new, ent_new, lp_elite, ent_elite)
+            ent_val, ent_coeff = update["mean_entropy"], update["entropy_coefficient"]
+
+            # ── Part D2: 分布细化指标 ────────────────────────────────
+            dst = self._distribution_stats(prev_init_dist)
+            prev_init_dist = dst['dist']
+            with torch.no_grad():
+                uniq_tokens = seqs_new.unique().numel()
+                uniq_fmls   = torch.unique(seqs_new, dim=0).shape[0]
+                fml_div     = uniq_fmls / max(1, n_new)
+
+            # ── Part E: Logging & history & checkpoint ───────────────
+            avg_rew = rewards.mean().item()
+            if validation_failures:
+                val_scores = val_scores[torch.isfinite(val_scores)]
+            avg_val = val_scores.mean().item() if val_scores.numel() else None
+            val_text = f"{avg_val:.3f}" if avg_val is not None else "N/A"
+            bim  = sum(bic)  / len(bic)  if bic  else 0.0
+            bis_ = sum(bis)  / len(bis)  if bis  else 0.0
+            bsor_= sum(bsor) / len(bsor) if bsor else None
+
+            self._stagnation_steps = step - self._best_update_step
+            tqdm.write(
+                f"[{step+1}/{end_step}] "
+                f"新公式={n_new} 精英={n_elite} | "
+                f"有效={ok_cnt} 无效={none_cnt} 常数={const_cnt} | "
+                f"奖励={avg_rew:.3f} 验证={val_text} | "
+                f"IC={bim:.4f} | 熵={ent_val:.3f}(系数={ent_coeff:.3f}) | "
+                f"最优={self.best_score:.3f} 停滞={self._stagnation_steps} "
+                f"精英池={len(self._elite_pool)} 重启={self._restart_count}"
+            )
+            tqdm.write(
+                f"   分布: 初始熵={dst['entropy']:.3f} KL均匀={dst['kl_uniform']:.3f} "
+                f"KL上步={dst['kl_prev']:.4f} 最高概率={dst['top1_prob']:.3f} "
+                f"前五概率={dst['top5_prob']:.3f} 有效词汇={dst['eff_vocab']:.2f} "
+                f"标准差={dst['prob_std']:.4f} | "
+                f"本批: 唯一符号={uniq_tokens}/{FORMULA_VOCAB.size} "
+                f"唯一公式={uniq_fmls}/{n_new} 多样性={fml_div:.2f}"
+            )
+            pbar.set_postfix({
+                '验证': val_text, '最优': f"{self.best_score:.3f}",
+                '熵':   f"{ent_val:.2f}", 'IC':   f"{bim:.4f}",
+                '停滞': f"{self._stagnation_steps}",
+                '初始熵':  f"{dst['entropy']:.2f}",
+                'KL上步': f"{dst['kl_prev']:.3f}",
+            })
+
+            if self.use_lord and step % 10 == 0:
+                sr = self.rank_monitor.compute()
+                self.training_history['stable_rank'].append(sr)
+
+            self.training_history['step'].append(step)
+            self.training_history['avg_reward'].append(avg_rew)
+            self.training_history['val_score'].append(avg_val)
+            self.training_history['best_score'].append(self.best_score)
+            self.training_history.setdefault('entropy', []).append(ent_val)
+            self.training_history.setdefault('ic_mean', []).append(bim)
+            self.training_history.setdefault('ic_stability', []).append(bis_)
+            self.training_history.setdefault('sortino', []).append(bsor_)
+            self.training_history.setdefault('elite_pool_size', []).append(
+                len(self._elite_pool))
+            self.training_history.setdefault('init_entropy', []).append(dst['entropy'])
+            self.training_history.setdefault('kl_uniform', []).append(dst['kl_uniform'])
+            self.training_history.setdefault('kl_prev', []).append(dst['kl_prev'])
+            self.training_history.setdefault('top1_prob', []).append(dst['top1_prob'])
+            self.training_history.setdefault('eff_vocab', []).append(dst['eff_vocab'])
+            self.training_history.setdefault('batch_uniq_tokens', []).append(uniq_tokens)
+            self.training_history.setdefault('batch_uniq_fmls', []).append(uniq_fmls)
+            self.training_history.setdefault('batch_fml_div', []).append(fml_div)
+
+            if self.best_formula is not None:
+                strategy_data = {
+                    **artifact_versions(),
+                    "symbol": self.target_symbol,
+                    "formula": self.best_formula,
+                    "best_score": self.best_score,
+                }
+                save_path = _strategy_file_for_symbol(self.target_symbol)
+                pathlib.Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+                with open(save_path, "w") as fp:
+                    json.dump(strategy_data, fp, indent=2)
+
+            self._save_training_history_live()
+
+            if (step + 1) % 20 == 0 or (step + 1) == end_step:
+                ckpt = self.save_checkpoint(step + 1)
+                tqdm.write(f"[检查点] → {ckpt} (最优={self.best_score:.3f})")
+
+            # ── Part F: Migration hook（多岛训练时交换精英）────────────
+            if migration_hook is not None and (step + 1) % ModelConfig.MIGRATION_INTERVAL == 0:
+                tqdm.write(f"[迁移钩子 @ 第{step+1}步] 调用已注册钩子")
+                migration_hook(self, step + 1)
+
+            # ── Part G: Entropy collapse detection & restart ─────────
+            if ent_val < ModelConfig.ENTROPY_COLLAPSE_THRESH:
+                low_entropy_streak += 1
+            else:
+                low_entropy_streak  = 0
+
+            if low_entropy_streak >= ModelConfig.ENTROPY_COLLAPSE_STEPS:
+                # ── 自适应噪声：根据 stagnation 调整 ─────────────────────
+                self._stagnation_steps = step - self._best_update_step
+                stagnation_ratio = self._stagnation_steps / max(1, ModelConfig.STAGNATION_WINDOW)
+                base_noise = ModelConfig.RESTART_NOISE
+                if ModelConfig.ADAPTIVE_NOISE:
+                    raw_noise = base_noise + ModelConfig.NOISE_BOOST_FACTOR * 0.1 * min(stagnation_ratio, 3.0)
+                    noise = max(ModelConfig.NOISE_MIN, min(ModelConfig.NOISE_MAX, raw_noise))
+                else:
+                    noise = base_noise
+
+                max_r = ModelConfig.MAX_RESTARTS
+                if self._restart_count < max_r:
+                    self._restart_count  += 1
+                    low_entropy_streak    = 0
+
+                    # Fix 2: 每 N 次重启做一次完全随机初始化，逃离 best_snapshot 吸引子
+                    # 深度坍塌 (H < 0.3) 时强制 full reset，不给 best_snapshot 恢复的机会
+                    do_full_reset = (
+                        self._restart_count % ModelConfig.FULL_RESET_EVERY == 0
+                        or ent_val < 0.3
+                    )
+
+                    if do_full_reset:
+                        # 完全重新初始化模型参数
+                        for layer in self.model.modules():
+                            if hasattr(layer, 'reset_parameters'):
+                                layer.reset_parameters()
+                        tqdm.write(
+                            f"[重启 {self._restart_count}/{max_r} @ 第{step}步] "
+                            f"模式=完全重置（脱离最优快照吸引子） "
+                            f"停滞={self._stagnation_steps} "
+                            f"熵={ent_val:.3f}"
+                        )
+                    elif self._best_snapshot is not None:
+                        self.model.load_state_dict(self._best_snapshot)
+                        with torch.no_grad():
+                            if ModelConfig.PARTIAL_RESET:
+                                perturbed_layers = []
+                                for nm, p in self.model.named_parameters():
+                                    if any(k in nm for k in ModelConfig.PARTIAL_RESET_LAYERS):
+                                        p.add_(torch.randn_like(p) * noise)
+                                        perturbed_layers.append(nm)
+                            else:
+                                perturbed_layers = []
+                                for nm, p in self.model.named_parameters():
+                                    if 'ffn' in nm or 'attention' in nm or nm.startswith('blocks'):
+                                        p.add_(torch.randn_like(p) * noise)
+                                        perturbed_layers.append(nm)
+                        tqdm.write(
+                            f"[重启 {self._restart_count}/{max_r} @ 第{step}步] "
+                            f"模式={'部分层' if ModelConfig.PARTIAL_RESET else 'FFN/注意力'} "
+                            f"噪声={noise:.4f}(基准={base_noise:.3f}，比率={stagnation_ratio:.2f}) "
+                            f"停滞={self._stagnation_steps} "
+                            f"熵={ent_val:.3f} "
+                            f"扰动层数={len(perturbed_layers)}"
+                        )
+                    else:
+                        with torch.no_grad():
+                            for p in self.model.parameters():
+                                p.add_(torch.randn_like(p) * noise)
+                        tqdm.write(
+                            f"[重启 {self._restart_count}/{max_r} @ 第{step}步] "
+                            f"模式=全参数 "
+                            f"噪声={noise:.4f}(基准={base_noise:.3f}，比率={stagnation_ratio:.2f}) "
+                            f"停滞={self._stagnation_steps} "
+                            f"熵={ent_val:.3f} | 无最优快照"
+                        )
+                    self.opt = torch.optim.AdamW(self.model.parameters(), lr=1e-3)
+                else:
+                    # 训练时间不敏感：超过重启上限后不再 Early Stop 终止，
+                    # 改为「全参数强扰动 + 重置流计数」继续探索，直到跑满 TRAIN_STEPS。
+                    # 从 best_snapshot 恢复（若有）以保住已发现的最优结构，再加大扰动。
+                    low_entropy_streak = 0
+                    hard_noise = min(ModelConfig.NOISE_MAX, noise * 2.0)
+                    if self._best_snapshot is not None:
+                        self.model.load_state_dict(self._best_snapshot)
+                    with torch.no_grad():
+                        for p in self.model.parameters():
+                            p.add_(torch.randn_like(p) * hard_noise)
+                    self.opt = torch.optim.AdamW(self.model.parameters(), lr=1e-3)
+                    tqdm.write(
+                        f"[强重启 @ 第{step}步] 已达最大重启次数={max_r} "
+                        f"熵={ent_val:.3f} 强噪声={hard_noise:.4f} "
+                        f"继续训练，不提前停止"
+                    )
+
+        # ── End of training ──────────────────────────────────────────
+        # 仅当跑满最终步时才保存最终 strategy 和历史
+        if end_step == ModelConfig.TRAIN_STEPS:
+            save_path = None
+            if self.best_formula is not None:
+                strategy_data = {
+                    **artifact_versions(),
+                    "symbol": self.target_symbol,
+                    "formula": self.best_formula,
+                    "best_score": self.best_score,
+                }
+                save_path = _strategy_file_for_symbol(self.target_symbol)
+                pathlib.Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+                # P1-3: 原子写入
+                tmp_path = save_path + ".tmp"
+                with open(tmp_path, "w", encoding="utf-8") as fp:
+                    json.dump(strategy_data, fp, indent=2, ensure_ascii=False)
+                os.replace(tmp_path, save_path)
+
+            sym_tag = f"[{self.target_symbol}] " if self.target_symbol else ""
+            self.training_history.pop('_low_entropy_streak', None)
+            hist_path = (
+                f"training_history_{self.target_symbol}.json"
+                if self.target_symbol else "training_history.json"
+            )
+            # P1-3: 原子写入
+            tmp_hist = hist_path + ".tmp"
+            with open(tmp_hist, "w", encoding="utf-8") as fp:
+                json.dump(self.training_history, fp)
+            os.replace(tmp_hist, hist_path)
+
+            print(f"\n[完成] {sym_tag}训练结束！")
+            print(f"  最优验证分数 : {self.best_score:.4f}")
+            print(f"  最优公式令牌 : {self.best_formula}")
+            print(f"  可读公式     : {self._decode_formula(self.best_formula)}")
+            print(f"  精英池大小   : {len(self._elite_pool)}")
+            print(f"  精英衰减     : 启用={ModelConfig.ELITE_DECAY}，半衰期={ModelConfig.ELITE_DECAY_HALF_LIFE}")
+            print(f"  自适应噪声   : 启用={ModelConfig.ADAPTIVE_NOISE}，范围=[{ModelConfig.NOISE_MIN}, {ModelConfig.NOISE_MAX}]")
+            print(f"  部分层重置   : 启用={ModelConfig.PARTIAL_RESET}，层={ModelConfig.PARTIAL_RESET_LAYERS}")
+            print(f"  重启次数     : {self._restart_count}")
+            print(f"  策略已保存   : {save_path}")
+
+
+    # ── 实时保存最优公式（防进程意外退出丢失）────────────────────────────────
+    def _save_training_history_live(self) -> None:
+        """周期性写入训练曲线 JSON，供 Web UI 实时展示。
+
+        P1-3 修复：原子写入（tmp + os.replace），避免 Ctrl+C / OOM 打断写入
+        导致 history 文件损坏。异常打印告警而非静默吞掉。
+        """
+        if not self.target_symbol:
+            return
+        try:
+            hist_path = f"training_history_{self.target_symbol}.json"
+            payload = {
+                k: v for k, v in self.training_history.items()
+                if k != "_low_entropy_streak"
+            }
+            # 原子写入：先写 tmp，再 os.replace 覆盖（POSIX/Windows 均原子）
+            tmp_path = hist_path + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as fp:
+                json.dump(payload, fp)
+            os.replace(tmp_path, hist_path)
+        except Exception as exc:  # noqa: BLE001
+            # 静默吞掉会掩盖磁盘满/权限错误，至少打印告警
+            try:
+                tqdm.write(f"[警告] 训练历史保存失败: {exc}")
+            except Exception:
+                pass
+
+    def _save_strategy_live(self) -> None:
+        """每次 best_formula 更新时立即保存 strategy json。
+        即使训练中途进程被杀（OOM/终端回收/Ctrl+C），也能保留最新最优公式。
+
+        P1-3 修复：原子写入（tmp + os.replace），避免写入中途被打断导致
+        strategy JSON 截断损坏——既丢新最优也丢旧最优。异常打印告警。
+        """
+        if self.best_formula is None:
+            return
+        try:
+            save_path = _strategy_file_for_symbol(self.target_symbol)
+            pathlib.Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+
+            existing: dict = {}
+            p = pathlib.Path(save_path)
+            if p.exists():
+                try:
+                    raw = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        existing = raw
+                except Exception:
+                    existing = {}
+
+            strategy_data = {
+                **artifact_versions(),
+                "symbol": self.target_symbol,
+                "formula": self.best_formula,
+                "best_score": self.best_score,
+                "formula_decoded": self._decode_formula(self.best_formula),
+            }
+            # 保留训练数据路径等元数据，避免 live 保存把 data_file 冲掉
+            for key in ("timeframe", "data_file", "mode", "train_steps"):
+                val = getattr(self, key, None)
+                if val is None:
+                    val = existing.get(key)
+                if val is not None:
+                    strategy_data[key] = val
+            if not strategy_data.get("data_file") and self.target_symbol:
+                data_file, tf = _fallback_data_file_for_symbol(self.target_symbol)
+                if data_file:
+                    strategy_data["data_file"] = data_file
+                if tf and not strategy_data.get("timeframe"):
+                    strategy_data["timeframe"] = tf
+                if data_file and not strategy_data.get("mode"):
+                    strategy_data["mode"] = "parquet_file"
+
+            # 原子写入：先写 tmp，再 os.replace 覆盖
+            tmp_path = save_path + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as fp:
+                json.dump(strategy_data, fp, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, save_path)
+        except Exception as exc:  # noqa: BLE001
+            # 静默吞掉会让用户误以为策略已保存，实则没有
+            try:
+                tqdm.write(f"[警告] 策略保存失败: {exc}")
+            except Exception:
+                pass
+
+    # ── Checkpoint save / load ────────────────────────────────────────────────
+
+    def save_checkpoint(self, step: int, path: str | None = None) -> str:
+        _CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+        if path is None:
+            sym_tag = f"_{self.target_symbol}" if self.target_symbol else ""
+            path = str(_CHECKPOINT_DIR / f"ckpt{sym_tag}_step_{step:04d}.pt")
+        ckpt = {
+            "step":                 step,
+            "research_protocol":    "offline_research_v1",
+            "holdout_start":        self.holdout_start,
+            **artifact_versions(),
+            "model_state_dict":     self.model.state_dict(),
+            "optimizer_state_dict": self.opt.state_dict(),
+            "best_score":           self.best_score,
+            "best_formula":         self.best_formula,
+            "best_snapshot":        self._best_snapshot,
+            "best_train_score":     self._best_train_score,
+            "best_update_step":     self._best_update_step,
+            "factor_pool":          self.factor_pool,
+            "factor_pool_counter":  self._factor_pool_counter,
+            "elite_pool":           self._elite_pool,
+            "elite_counter":        self._elite_counter,
+            "restart_count":        self._restart_count,
+            "training_history":     {
+                k: v for k, v in self.training_history.items()
+                if k != '_low_entropy_streak'
+            },
+        }
+        # P1-3: 原子写入（tmp + os.replace），避免 Ctrl+C / OOM 打断导致
+        # checkpoint 文件截断损坏——既丢新最优也丢旧最优
+        tmp_path = path + ".tmp"
+        torch.save(ckpt, tmp_path)
+        os.replace(tmp_path, path)
+        return path
+
+    def load_checkpoint(self, path: str) -> int:
+        ckpt = torch.load(path, map_location=ModelConfig.DEVICE, weights_only=True)
+
+        verify_checkpoint_vocabulary(ckpt)
+        if (ckpt.get("research_protocol") != "offline_research_v1"
+                or ckpt.get("holdout_start") != self.holdout_start):
+            raise ValueError("Legacy/mismatched checkpoint cannot seed isolated research")
+
+        self.model.load_state_dict(ckpt["model_state_dict"], strict=False)
+        self.opt.load_state_dict(ckpt["optimizer_state_dict"])
+        self.best_score          = ckpt.get("best_score",  -float('inf'))
+        self.best_formula        = ckpt.get("best_formula", None)
+        self._best_snapshot      = ckpt.get("best_snapshot", None)
+        self._best_train_score   = ckpt.get("best_train_score", -float('inf'))
+        self._best_update_step   = ckpt.get("best_update_step", 0)
+        self.factor_pool         = ckpt.get("factor_pool", [])
+        self._factor_pool_counter = ckpt.get("factor_pool_counter", 0)
+        self._elite_pool         = ckpt.get("elite_pool", [])
+        self._elite_counter      = ckpt.get("elite_counter", 0)
+        self._restart_count      = ckpt.get("restart_count", 0)
+        for k, v in ckpt.get("training_history", {}).items():
+            self.training_history[k] = v
+
+        # 清理 elite pool 中的重复条目（保留各公式的最高分版本）
+        self._elite_pool = self._dedup_elite_pool(self._elite_pool)
+
+        completed = ckpt.get("step", 0)
+        tqdm.write(f"[检查点] 已从 {path} 恢复。"
+                   f" 当前步={completed}  最优={self.best_score:.4f}"
+                   f"  精英池={len(self._elite_pool)}（去重后）")
+        return completed
+
+    # ── Decode formula tokens to readable string ──────────────────────────────
+
+    def _decode_formula(self, tokens: list[int] | None) -> str:
+        if tokens is None:
+            return "无"
+        from .vocab import FORMULA_VOCAB
+        names = FORMULA_VOCAB.token_names
+        return " -> ".join(names[t] if 0 <= t < len(names) else f"?{t}"
+                           for t in tokens)
