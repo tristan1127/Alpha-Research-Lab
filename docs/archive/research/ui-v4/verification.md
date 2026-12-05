@@ -6,9 +6,9 @@
 
 ## 运行与复验
 
-在已安装项目依赖的 Python 环境中运行 `python run_web.py`，打开 `http://127.0.0.1:8765`。界面及 Chart.js 4.4.1 从同一服务加载。Chart.js 和随包分发的 @kurkle/color 的 MIT 许可位于 vendor 目录 (retained privately; see [research index](../../../RESEARCH_INDEX.md))。
+在已安装项目依赖的 Python 环境中运行 `python run_web.py`，打开 `http://127.0.0.1:8765`。界面及 Chart.js 4.4.1 从同一服务加载。Chart.js 和随包分发的 @kurkle/color 的 MIT 许可位于 [vendor 目录](../../../../web/static/vendor/)。
 
-浏览器检查使用 web-ui.cjs (retained privately; see [research index](../../../RESEARCH_INDEX.md))。每个页面请求均由 Playwright 拦截，测试中的训练、回测、行情、AI 和通知响应也来自内存 fixture。可在临时目录安装 Playwright Core 后运行：
+浏览器检查使用 [web-ui.cjs](../../../../tests/browser/web-ui.cjs)。每个页面请求均由 Playwright 拦截，测试中的训练、回测、行情、AI 和通知响应也来自内存 fixture。可在临时目录安装 Playwright Core 后运行：
 
 ```sh
 npm install --prefix /tmp/arl-ui-test playwright-core@1.58.2

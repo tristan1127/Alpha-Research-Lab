@@ -14,7 +14,16 @@ The source modules that determine frozen joint/anatomy/diversity fingerprints an
 
 Follow [README](../README.md) to create a Python 3.11 environment and run the fixed-seed synthetic demo in a new directory. The dependency manifests use version ranges; the demo saves actual Python/NumPy/pandas versions and source hashes and rejects incompatible resume. Cross-version bit-for-bit reproduction is not promised. Historical protocols require their recorded original checkout and environment.
 
-Release validation results will be recorded here before approval. The candidate contains no private dataset fixtures. No live broker acceptance or profitability claim is made.
+Validation on Python 3.11.18, NumPy 2.4.6 and pandas 3.1.1:
+
+- Focused release/security checks: **48 passed** (13.51 s).
+- Complete synthetic regression: **757 passed, 1 existing xfailed, 18 warnings** (227.33 s). Warnings concern existing FastAPI lifecycle and pandas CSV precision deprecations.
+- Two fresh seed-42 demos produced **14 byte-identical artifacts**; resume changed none. Paper replay: 383 unique fills, zero NAV difference, no pending orders, kill switch enabled.
+- Chrome 158 and WebKit 26 passed six pages, five widths (320/390/768/1024/1440), both languages, themes, contrast, keyboard, short-window scrolling, persistence and fixture/error interactions. Real local synthetic API/browser run and resume passed at 1440/390 pixels.
+- Regression and demos ran in an OS sandbox denying network access and reads from private data and the original research checkout, while denying writes to the reused Python environment. The API server allowed loopback only. No credentials were passed into Python test/demo/server processes.
+- Seventy-three protected research source/config/preregistration files and all refined UI inputs matched the working copy byte for byte. Published history was scanned for credential patterns and the two known historic credential values; all credential-pattern findings were deliberate test fixtures.
+
+No packages were installed into the owner's environment. A fresh dependency installation was not tested; version-range manifests remain a portability limitation. No live broker acceptance or profitability claim is made.
 
 ## Documentation map
 
