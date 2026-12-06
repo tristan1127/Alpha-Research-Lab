@@ -1,0 +1,17 @@
+# Direct research/UI dependencies. No provider SDKs; Python 3.11.
+# Numeric versions retain the V1.0 accepted research runtime.
+numpy==2.4.6
+scipy==1.17.1
+pandas==3.1.1
+pyarrow==26.0.1
+matplotlib==3.11.2
+fastapi==0.165.1
+uvicorn==0.55.0
+python-multipart==0.0.34
+pydantic==2.14.4
+python-dotenv==1.2.4
+loguru==0.8.0
+tqdm==4.70.1
+requests==2.34.2
+# CPU PyTorch requires setuptools at runtime on Linux.
+setuptools==84.2.1

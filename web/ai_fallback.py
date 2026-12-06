@@ -110,7 +110,7 @@ def _stream_kilo(model: str, messages: list[dict[str, Any]], *, max_tokens: int,
         headers={
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
-            "User-Agent": "AlphaMaster-AI-Analyze",
+            "User-Agent": "Alpha-Research-Lab-AI-Analyze",
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:

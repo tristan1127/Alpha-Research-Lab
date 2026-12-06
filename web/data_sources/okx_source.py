@@ -64,7 +64,7 @@ def _okx_get(path: str, params: dict[str, str], retries: int = 3) -> list:
     last_err: Exception | None = None
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "AlphaMaster/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Alpha-Research-Lab/1.0.1"})
             with urllib.request.urlopen(req, timeout=20) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             if body.get("code") != "0":

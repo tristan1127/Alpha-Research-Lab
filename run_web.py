@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AlphaMaster Training Web UI")
+    parser = argparse.ArgumentParser(description="Alpha Research Lab local dashboard")
     parser.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "localhost", "::1"))
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
@@ -27,7 +27,7 @@ def main() -> None:
     try:
         import uvicorn
     except ImportError:
-        print("请先安装依赖: pip install fastapi uvicorn[standard]")
+        print("Run ./install.sh first (Python 3.11); see docs/QUICKSTART.md.")
         sys.exit(1)
 
     from web.settings import load_settings

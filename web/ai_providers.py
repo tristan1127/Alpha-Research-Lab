@@ -111,7 +111,7 @@ def _probe_qclaw_gateway(base_url: str, token: str, *, timeout: float = 5.0) -> 
     import urllib.error
     import urllib.request
 
-    headers = {"Authorization": f"Bearer {token}", "User-Agent": "AlphaMaster"}
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": "Alpha Research Lab"}
     for path in ("/models", "/health"):
         try:
             req = urllib.request.Request(
@@ -396,7 +396,7 @@ def stream_chat_completions(
             "Authorization": f"Bearer {resolved.api_key}",
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
-            "User-Agent": "AlphaMaster-AI-Analyze",
+            "User-Agent": "Alpha-Research-Lab-AI-Analyze",
         },
     )
     try:
@@ -483,7 +483,7 @@ def _pick_openclaw_model(
 
         req = urllib.request.Request(
             f"{base_url.rstrip('/')}/models",
-            headers={"Authorization": f"Bearer {token}", "User-Agent": "AlphaMaster"},
+            headers={"Authorization": f"Bearer {token}", "User-Agent": "Alpha Research Lab"},
             method="GET",
         )
         with urllib.request.urlopen(req, timeout=5.0) as resp:

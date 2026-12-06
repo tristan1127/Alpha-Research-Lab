@@ -1,0 +1,13 @@
+services:
+  lab:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:${ARL_PORT:-8765}:8765"
+    volumes:
+      - synthetic-runs:/app/research_runs
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+volumes:
+  synthetic-runs:

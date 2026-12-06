@@ -1,4 +1,2 @@
-# Deprecated: all packages now live in requirements.txt.
-# Kept so old deploy docs still work:
-#   python -m pip install -r requirements-optional.txt
--r requirements.txt
+# Legacy provider integrations only; not required for research/UI or the demo.
+-r requirements/legacy-integrations.txt

@@ -1,4 +1,4 @@
-"""FastAPI application for AlphaMaster training UI."""
+"""FastAPI application for Alpha Research Lab training UI."""
 from __future__ import annotations
 
 import json
@@ -60,7 +60,7 @@ BACKTEST_OUTPUT_DIR = ROOT / "backtest_output"
 setup_logging()
 logger = get_logger()
 
-app = FastAPI(title="AlphaMaster Training", version="1.1.0")
+app = FastAPI(title="Alpha Research Lab", version="1.0.1")
 app.include_router(platform_router)
 _LOOPBACK_HOST = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?")
 
@@ -1149,7 +1149,7 @@ def api_realtime_feishu_test(req: FeishuTestRequest) -> dict[str, Any]:
     if secret is None:
         secret = load_settings().get("feishu_secret") or ""
     ok, msg = send_text(
-        "✅ AlphaMaster 飞书通知测试：配置正常。信号方向转折时会推送提醒。",
+        "✅ Alpha Research Lab 飞书通知测试：配置正常。信号方向转折时会推送提醒。",
         webhook_url=url,
         secret=secret or "",
     )

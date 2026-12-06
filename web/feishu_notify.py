@@ -129,7 +129,7 @@ def notify_direction_flip(
     factor_s = f"{factor_value:+.4f}" if factor_value is not None else "—"
 
     text = (
-        f"【AlphaMaster 信号转折】\n"
+        f"【Alpha Research Lab 信号转折】\n"
         f"{symbol} · {timeframe}\n"
         f"上次判断：{prev_cn}\n"
         f"本次判断：{new_cn}（{grasp}）\n"

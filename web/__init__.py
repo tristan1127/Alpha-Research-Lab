@@ -1,1 +1,1 @@
-"""AlphaMaster training web UI."""
+"""Alpha Research Lab training web UI."""

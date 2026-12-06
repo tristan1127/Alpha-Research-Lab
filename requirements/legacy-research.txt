@@ -1,0 +1,4 @@
+# Optional historical report tooling, outside the tested distribution lock.
+seaborn>=0.12
+python-docx>=1.0
+playwright>=1.40

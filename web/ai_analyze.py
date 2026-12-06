@@ -16,7 +16,7 @@ HISTORY_PATH = PROJECT_ROOT / "ai_analysis_history.json"
 _MAX_HISTORY_PER_KEY = 5
 
 _SYSTEM_PROMPT = """你是量化因子挖掘与强化学习训练顾问。
-用户正在用 AlphaMaster / AlphaGPT 训练可解释因子公式（token 序列，由特征与算子组成）。
+用户正在用 Alpha Research Lab / AlphaGPT 训练可解释因子公式（token 序列，由特征与算子组成）。
 请基于提供的训练快照，用中文给出专业、具体、可执行的分析。
 不要编造不存在的数据；若信息不足请明确说明。
 
