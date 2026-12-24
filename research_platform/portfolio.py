@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from backtest_viz.metrics import performance_metrics
+from .metrics import performance_metrics
 from .accounting import Ledger, RiskLimits, TradingCosts, _number
 
 

@@ -1,9 +1,0 @@
-# V1.0.1 distribution handoff · 2026-12-06
-
-- Independent local candidate based on sanitized V1.0 `48e610a4dfe5386822168d6cc8270735ed86c861`; branch `codex/v1.0.1-distribution`. No remote configured, push, GitHub Release or visibility change.
-- Added Python 3.11 hash locks, macOS/Linux install/launch scripts, optional CPU Docker, three-platform CI, bilingual quick starts, platform/troubleshooting/module docs and synthetic screenshots. Legacy/live integrations remain separate. Current labels updated; upstream attribution/license preserved.
-- Actual fresh installs: macOS ARM64, Debian 12 ARM64, and emulated Debian 12 x86_64. Full suites on macOS/Linux ARM64: 751 passed / 1 existing xfailed each. All three installations and both CPU images pass 14-artifact reproducibility/resume and dashboard smoke: 383 simulated fills, zero NAV difference. Chrome EN/ZH desktop/mobile and loopback Compose checks pass.
-- Every baseline file outside the explicit packaging/branding/dependency-test/handoff allowlist is unchanged, including research code, refined UI, configs, frozen protocols and SPY Final Holdout gates. No private data or owner environment was used; no financial downloads, real orders or formal experiments.
-- See [actual results and limits](docs/RELEASE_V1.0.1.md), [dependency audit](requirements/README.md) and [publication recommendation](docs/PUBLICATION.md).
-- Limits: hosted CI and actual WSL2/native Ubuntu hosts untested; native Windows/Intel Mac unsupported; optional providers not certified. Compose outbound networking is enabled with owner approval, host access remains loopback-only. Old remote credential rotation/remediation is unresolved.
-- Next: owner approves the exact audited tip and a separate clean repository with default `main`; run hosted CI before tagging a formal `v1.0.1` release. Do not merge or push legacy ancestry.

@@ -1,2 +1,0 @@
-# Compatibility alias for macOS Apple Silicon. New users: ./install.sh
--r requirements/macos-arm64.lock.txt

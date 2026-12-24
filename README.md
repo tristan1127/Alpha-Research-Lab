@@ -1,59 +1,42 @@
-# Alpha Research Lab · V1.0.1
+# Alpha Research Lab
 
-A local research dashboard with a reproducible **synthetic-data demo**: causal factors, traditional/Ridge/symbolic baselines, predictive evaluation, portfolio accounting and durable simulated execution. No private dataset, API key, saved model or existing Python environment is needed.
+A Python experiment in cross-sectional signal selection, portfolio accounting and simulated execution. Can a broker simulator replay a backtest trade by trade and arrive at the same final account value?
 
-[English quick start](docs/QUICKSTART.md) · [中文快速开始](docs/QUICKSTART.zh-CN.md) · [Supported platforms](docs/PLATFORMS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+**383 simulated fills · 0 pending orders · 0.00 difference in final portfolio value**
 
-## Install and run
+![Long-only and long-short portfolio values on synthetic data](docs/replay.svg)
 
-With Python 3.11 installed, open a terminal in the downloaded project:
+## Reproduce the run
 
-```sh
-./install.sh
-./start.sh
-```
-
-Open **http://127.0.0.1:8765**, choose **Backtests**, then **Run or resume synthetic demo**. The installer creates its own `.venv` and selects hash-checked CPU dependencies for macOS Apple Silicon or Linux. Windows users should use WSL2. See the platform page for actual test coverage and untested targets.
-
-Command-line equivalent:
+Use Python 3.12 on Linux or macOS. Windows users can use WSL2. Only installation needs network access.
 
 ```sh
-.venv/bin/python -B -m research_platform demo --output research_runs/my-first-demo
-.venv/bin/python -B -m research_platform demo --output research_runs/my-first-demo --resume
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m research_platform demo --output runs/example
+python -m research_platform demo --output runs/example --resume
+python -m unittest discover -s tests -v
 ```
 
-The report records source/configuration/runtime hashes and reconciles simulated fills against portfolio NAV. Resume refuses incompatible or altered artifacts. This is engineering evidence, **not a profitability claim or live-trading certification**. No external financial data download or real broker order occurs in this demo.
+Inspect `runs/example/report.json` for model selection, portfolio metrics and reconciliation. Use a new output directory when changing code or configuration. Resume checks the saved inputs and stage outputs before reusing them.
 
-![English dashboard with generated synthetic results](docs/screenshots/v101-demo-en.png)
+## From signals to fills
 
-[中文移动端截图](docs/screenshots/v101-demo-zh.png) — both screenshots contain synthetic acceptance results only.
+1. [Generate](research_platform/data.py) 320 sessions for eight synthetic assets with seed 42.
+2. [Compare signals](research_platform/cross_section.py) from momentum, reversal, low volatility, ridge regression and a bounded symbolic search. Separate training, validation and test dates with gaps to keep forward labels out of adjacent splits.
+3. [Backtest](research_platform/portfolio.py) long-only and long-short portfolios at the next open, with 1 bp commission and 2 bps slippage.
+4. [Replay](research_platform/execution.py) the long-only fills through a persistent simulated broker and compare the resulting ledger with the backtest.
 
-## Explore the project
+| Synthetic test | Fills | Final value | Max drawdown |
+| --- | ---: | ---: | ---: |
+| Long only | 383 | 99,857.05 | 3.59% |
+| Long–short | 632 | 98,558.47 | 2.99% |
 
-| Start here | Purpose |
-| --- | --- |
-| `install.sh`, `start.sh` | Independent environment and local dashboard |
-| `research_platform/` | Synthetic research, portfolio accounting and local simulated broker |
-| `web/`, `web/static/` | Existing bilingual dashboard; local assets, no CDN required |
-| `requirements/` | Direct dependency inputs, complete hash locks, separate optional integrations |
-| `tools/distribution_smoke.py`, `tests/` | Fresh demo/resume/API acceptance and offline regression |
-| `deploy/` | Optional CPU-only Docker deployment with localhost host exposure |
-| `docs/` | Quick starts, methods, contracts, evidence, platform limits and publication plan |
+Both portfolios started at 100,000 and lost money. The example tests accounting consistency. It shares accounting code between replay and backtest, so agreement cannot rule out errors common to both. No live trading, market data or API credentials are required. Borrow costs, financing and liquidity constraints are outside this model.
 
-[Module map and legacy boundaries](docs/REPOSITORY.md) · [Architecture and methodology](docs/V1_METHODOLOGY.md) · [Interface contracts](docs/V1_CONTRACTS.md) · [Verified evidence and negative results](docs/V1_VERIFICATION.md)
+## Scope and provenance
 
-Historical research modules and root scripts retain their original paths because imports and frozen protocols depend on them. They are not required entry points for new users. Provider SDKs, data downloads, live-trading scripts and legacy report tools are excluded from the default install. See [dependency scopes](requirements/README.md).
+This standalone CLI contains the synthetic subset of Alpha Research Lab. The private historical factor experiments, original web dashboard, data providers and training scripts are excluded. [Tests](tests/test_demo.py) cover signal causality, checkpoint recovery, fill reconciliation and altered input rejection.
 
-## Research boundaries
-
-Historical AlphaGPT findings remain exploratory; Phase 5A-7 did not establish economic superiority over random search. Missing observations are not silently filled. SPY from **2024-01-01 remains sealed**. Frozen protocols and existing source gates are unchanged. A new distribution environment is not a substitute for the archived environment needed to reproduce a frozen historical study.
-
-The simulator does not certify corporate actions, native execution prices, PIT membership, delistings, FX, borrow/funding, liquidity, partial fills or live broker behavior. Optional external integrations require their own credentials and data rights. The source license does not grant redistribution rights to third-party financial data.
-
-[Research index](docs/RESEARCH_INDEX.md) · [Data sources and restrictions](docs/DATA_CATALOG.md) · [Retention policy](docs/STORAGE_POLICY.md) · [Roadmap](docs/ROADMAP.md)
-
-## Release and attribution
-
-[V1.0.1 release notes and actual test results](docs/RELEASE_V1.0.1.md) · [Separate distribution repository recommendation](docs/PUBLICATION.md) · [CPU Docker instructions](deploy/README.md)
-
-Alpha Research Lab is independently maintained and derived from [AlphaMaster](https://github.com/rosemarycox5334-debug/AlphaMaster). The original formula-discovery architecture and upstream code are credited to the original AlphaMaster contributors. The project retains the [GNU Affero General Public License v3.0](LICENSE), upstream attribution and vendored chart-library notices.
+Derived from [AlphaMaster](https://github.com/rosemarycox5334-debug/AlphaMaster). See [NOTICE](NOTICE) and [AGPL-3.0](LICENSE).

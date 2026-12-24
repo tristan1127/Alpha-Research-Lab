@@ -1,0 +1,6 @@
+Alpha Research Lab — offline research demo
+Derived from AlphaMaster (https://github.com/rosemarycox5334-debug/AlphaMaster)
+Copyright (C) 2026 AlphaMaster Contributors
+GNU Affero General Public License version 3, see LICENSE.
+2026-12-24: Packaged the synthetic pipeline separately, consolidated supporting
+modules, removed private-data integrations and added standalone tests and CI.

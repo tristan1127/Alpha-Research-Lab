@@ -1,4 +1,0 @@
-# Python 3.11 / macOS 14+ / Apple Silicon
--r runtime.lock.txt
-torch==2.15.0 \
-    --hash=sha256:e808b63d616a43b326e1a5677d45a2e5babe7a8ce27edb03ddb48e7dd9b6d663

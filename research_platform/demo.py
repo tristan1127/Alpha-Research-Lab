@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 
-from data_pipeline.sources.common import digest, encoded, save_json
+from .artifacts import digest, encoded, save_json
 
 DEFAULT_CONFIG = {"schema": "arl_v1_synthetic_demo", "seed": 42, "periods": 320,
                   "assets": 8, "initial_cash": 100000.0, "model": "ridge",
@@ -28,8 +28,7 @@ STAGE_FILES = {
 
 def source_identity():
     root = Path(__file__).resolve().parents[1]
-    paths = sorted((root / "research_platform").glob("*.py")) + [
-        root / "backtest_viz/metrics.py", root / "model_core/versions.py", root / "data_pipeline/sources/common.py"]
+    paths = sorted((root / "research_platform").glob("*.py"))
     return {str(p.relative_to(root)): digest(p) for p in paths}
 
 

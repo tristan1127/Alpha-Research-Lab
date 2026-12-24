@@ -1,4 +1,0 @@
-# Python 3.11 / Linux glibc 2.28+ / x86_64 / official CPU-only wheel
--r runtime.lock.txt
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl \
-    --hash=sha256:cee15855a32ad89a9bb27b8a9d6e07a859dcd2e11ed1b5561f3d6206e31a103b

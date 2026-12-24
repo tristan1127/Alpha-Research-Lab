@@ -1,2 +1,0 @@
-# Apple Silicon CPU runtime; no CUDA packages.
-torch==2.15.0
