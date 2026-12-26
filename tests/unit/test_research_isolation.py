@@ -121,7 +121,7 @@ def test_ordinary_backtest_cannot_expose_unsealed_holdout(tmp_path):
     strategy = tmp_path / "strategy.json"
     strategy.write_text(json.dumps({"symbol": "SMOKE", "formula": [0], **artifact_versions()}))
     output = tmp_path / "results"
-    result = subprocess.run([sys.executable, str(root / "run_backtest.py"),
+    result = subprocess.run([sys.executable, str(root / "tools/run_backtest.py"),
                              "--data-file", str(source), "--strategy-file", str(strategy),
                              "--output-dir", str(output)], cwd=tmp_path,
                             text=True, capture_output=True, timeout=30)
@@ -131,7 +131,7 @@ def test_ordinary_backtest_cannot_expose_unsealed_holdout(tmp_path):
 
 
 def test_web_entry_preserves_existing_training_history(tmp_path, monkeypatch):
-    from train_file import train_from_file
+    from tools.train_file import train_from_file
     monkeypatch.chdir(tmp_path)
     source = tmp_path / "TEST_D1.parquet"
     data = frame()

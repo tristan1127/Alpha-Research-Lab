@@ -1,18 +1,22 @@
 # Repository map
 
-Use `install.sh`, `start.sh` and `python -m research_platform demo` for independent local deployment. Documentation starts with the English/Chinese quick starts linked from the root README.
+Start with [the demo](../README.md#run-the-demo). The three Python files at the root contain shared configuration (`config.py`), the offline research entry point (`research.py`) and the dashboard launcher (`run_web.py`).
 
-| Scope | Paths | Status |
-| --- | --- | --- |
-| Distribution | `install.sh`, `start.sh`, `requirements/`, `deploy/`, `.github/workflows/ci.yml` | Current installation and release surface |
-| Synthetic V1 platform | `research_platform/`, `web/platform.py`, `run_web.py` | Current demo/API; no private inputs |
-| Dashboard | `web/`, `web/static/` | Current bilingual interface; provider tools are optional |
-| Shared research implementation | `model_core/`, `data_pipeline/`, `backtest_viz/`, `strategy_manager/` | Imported by current code; preserved interfaces and semantics |
-| Frozen phase tooling | `joint_research/`, `factor_anatomy/`, `candidate_diversity/`, `research.py`, `spy_*.py`, `phase4b2*.py`, `crsp_*.py`, `configs/` | Requires explicit owner protocols/data for historical work; unchanged by distribution packaging |
-| Legacy commands/integrations | `legacy/`, `main.py`, `run.py`, `live_trade.py`, root `train_*`, `fetch_*`, `download_*`, `backtest_*` scripts, older `scripts/` utilities | Compatibility and historical recovery; not quick-start commands |
-| Historical narrative | `docs/archive/`, older phase documents | Dated context, not current release acceptance |
-| Local output | `research_runs/`, `data/`, `checkpoints/`, `logs/`, `.venv/` | Ignored; never part of the publication snapshot or Docker build context |
+| Area | Where to look |
+| --- | --- |
+| Installation | [install.sh](../install.sh), [start.sh](../start.sh), [requirements](../requirements/), [Docker](../deploy/) and [CI](../.github/workflows/ci.yml) |
+| Synthetic demo | [research_platform](../research_platform/) contains signal evaluation, portfolio accounting, execution and checkpoints. |
+| Dashboard | [web](../web/) serves the bilingual UI and [synthetic API](../web/platform.py). |
+| Shared code | [model_core](../model_core/), [data_pipeline](../data_pipeline/), [backtest_viz](../backtest_viz/) and [strategy_manager](../strategy_manager/) |
+| CLI tools | [tools](../tools/) contains the dashboard workers, feature pruning, data utilities, diagnostics and distribution checks. |
+| Earlier experiments | [studies](../studies/) contains the baseline, AlphaGPT, SPY and CRSP modules. Later stages live in [joint_research](../joint_research/), [factor_anatomy](../factor_anatomy/) and [candidate_diversity](../candidate_diversity/). |
+| Optional commands | [legacy](../legacy/) separates training, backtesting, data integrations, trading and research reports. These commands can require provider accounts or licensed inputs. |
+| Verification | [Tests](../tests/), [methodology](V1_METHODOLOGY.md) and [archived research notes](archive/) |
 
-Moving the old research files would alter imports, source fingerprints and documented recovery paths. V1.0.1 consolidates installation, dependency scopes, deployment and user documentation while preserving that layout. Do not start a legacy root command to launch the dashboard. `start_web.bat` now explains the WSL2 route instead of trying a machine-specific Windows directory.
+## Running older commands
 
-The current entry points contain no owner-specific filesystem paths. Historical source defaults remain part of frozen/legacy compatibility; `start.sh` explicitly directs the optional local kline cache to this checkout's ignored `data/cache/`, respecting an existing `KLINE_CACHE_DIR` override.
+Run modules from the repository root. For example, `python baseline_research.py --help` is now `python -m studies.baseline_research --help`. The web workers are now `tools/train_file.py` and `tools/run_backtest.py`. The legacy training entry point is `legacy/training/main.py`. Use `./start.sh` for the dashboard.
+
+Archived reports and preregistrations describe the code at the time of each experiment. Preserve the recorded revision and environment to reproduce one. Moving modules changes source fingerprints, so start a fresh output directory for new runs. The dashboard chooses a separate directory for each source version.
+
+Generated data, logs, checkpoints and local settings stay outside version control. See the [storage policy](STORAGE_POLICY.md) and [dependency scopes](../requirements/README.md).

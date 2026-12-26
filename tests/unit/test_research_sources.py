@@ -181,7 +181,7 @@ def test_universe_uses_only_pre_asof_metrics_and_fixed_membership(sample, tmp_pa
 
 
 def test_temporal_protocol_matches_crsp_windows_and_label_maturity(sample):
-    from crsp_panel import windows
+    from studies.crsp_panel import windows
     src, _ = sample
     frame = src.read(src.select(symbols=["AAA.US"])[0], start="2000-01-01")
     result = temporal_columns(frame, "2007-01-01")
@@ -258,7 +258,7 @@ def test_manifest_path_and_seal_gates(sample, tmp_path):
 
 
 def test_crsp_facade_preserves_native_causal_actions_and_builder(tmp_path, v2):
-    import crsp_engine_v2 as crsp
+    from studies import crsp_engine_v2 as crsp
     files = {}
     for name, frame in zip(crsp.FILES, v2, strict=True):
         frame.to_csv(tmp_path / name, index=False)
@@ -344,7 +344,7 @@ def test_empty_archive_member_is_inventoried_without_fabricating_bars(tmp_path):
 
 
 def test_crosscheck_never_compares_different_return_intervals(tmp_path, monkeypatch):
-    import crsp_panel
+    from studies import crsp_panel
     from data_pipeline.sources.crosscheck import crosscheck
     days = pd.to_datetime(["2020-01-02", "2020-01-03", "2020-01-06", "2020-01-07"])
     native = pd.DataFrame({"day": days.date, "Ticker": "SPY", "PERMNO": "1",

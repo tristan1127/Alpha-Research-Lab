@@ -41,6 +41,7 @@ def test_web_training_uses_new_artifact_directory_and_progress(tmp_path, monkeyp
     job = manager.start(str(source), "TEST", "D1")
     run = Path(job.artifact_dir)
     assert calls[0][1]["cwd"] == run
+    assert Path(calls[0][0][2]) == tmp_path / "tools/train_file.py"
     metadata = json.loads((run / "web_run.json").read_text())
     assert {key: metadata[key] for key in artifact_versions()} == artifact_versions()
     assert calls[0][0][-4:] == ["--steps", "2", "--batch-size", "8"]
@@ -72,7 +73,7 @@ def test_web_worker_two_step_training_is_offline_and_isolated(tmp_path):
     run = tmp_path / "isolated_run"
     run.mkdir()
     result = subprocess.run([
-        sys.executable, str(root / "train_file.py"), "--data-file", str(source),
+        sys.executable, str(root / "tools/train_file.py"), "--data-file", str(source),
         "--steps", "2", "--batch-size", "8", "--from-scratch",
     ], cwd=run, text=True, capture_output=True, timeout=120)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]

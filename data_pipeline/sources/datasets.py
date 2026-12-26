@@ -117,7 +117,7 @@ def build_universe(inventory, output, *, name="us-equity", size=20, seed=42,
 
 def temporal_columns(frame, effective):
     # Reuse the established CRSP protocol constants, not today's calendar.
-    from crsp_panel import WARMUP, PURGE, MATURITY
+    from studies.crsp_panel import WARMUP, PURGE, MATURITY
     frame = frame.sort_values("time", kind="stable").reset_index(drop=True).copy()
     if frame.time.duplicated().any():
         raise ValueError("Dataset has repeated sessions; quarantine or resolve upstream")

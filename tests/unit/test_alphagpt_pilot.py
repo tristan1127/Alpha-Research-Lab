@@ -9,8 +9,8 @@ import pandas as pd
 import pytest
 import torch
 
-import alphagpt_pilot as pilot
-import baseline_research as baseline
+from studies import alphagpt_pilot as pilot
+from studies import baseline_research as baseline
 import research
 from backtest_viz.engine import BacktestEngine
 from data_pipeline.data_manager import MT5DataManager

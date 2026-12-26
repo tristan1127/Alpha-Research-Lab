@@ -9,8 +9,8 @@ import pandas as pd
 import pytest
 import torch
 
-import spy_development as spy
-import spy_preflight as gate
+from studies import spy_development as spy
+from studies import spy_preflight as gate
 from research import read_json
 
 
@@ -186,7 +186,7 @@ def test_dev_cost_sensitivity_uses_same_frozen_signals():
                                                        ("while True: pass", signal.SIGXCPU)])
 def test_kernel_pair_budget_terminates_even_without_checkpoints(operation, expected, tmp_path):
     # The lower CPU limit wins for a busy loop, and the elapsed wall limit wins for sleep.
-    code = ("import spy_development as s; import time\n"
+    code = ("from studies import spy_development as s; import time\n"
             "s.STUDY_SECONDS = 10; s.PAIR_SECONDS = 2\n"
             "c = s.StudyClock()\n"
             "with c.pair(42):\n"

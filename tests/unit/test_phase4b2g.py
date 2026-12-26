@@ -3,12 +3,12 @@ import pandas as pd
 import pytest
 import torch
 
-import alphagpt_pilot as pilot
-import baseline_research as baseline
-import crsp_panel as panel
-import phase4b2g as study
-import spy_preflight as gate
-import spy_reward_alignment as alignment
+from studies import alphagpt_pilot as pilot
+from studies import baseline_research as baseline
+from studies import crsp_panel as panel
+from studies import phase4b2g as study
+from studies import spy_preflight as gate
+from studies import spy_reward_alignment as alignment
 from model_core.vm import StackVM
 from research import read_json, sha256, write_json
 

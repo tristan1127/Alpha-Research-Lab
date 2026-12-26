@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import crsp_engine_v2 as crsp
+from studies import crsp_engine_v2 as crsp
 from research import sha256, write_json
 
 

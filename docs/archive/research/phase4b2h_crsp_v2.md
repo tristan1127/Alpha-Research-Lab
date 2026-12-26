@@ -12,7 +12,7 @@ V2 用 PERMNO 贯穿行情、身份、逐笔开盘和公司行动。逐日检查
 - `actions.csv` 含 PERMNO、`event_id,kind,effective_time,known_at,ratio,amount,pay_time`。拆股 `ratio` 是核验的股数新/旧比，反向拆股小于 1。现金分配用拆股后每股 USD 金额。同日同时发生时先更新股数，后按过夜权益计提分配。所有事件须在生效开盘前可用。分拆、换股、非现金权利及退市现金结算暂保留隔离。
 - `open_prints.csv` 含 PERMNO、`time,trade_time,known_at,price`，用于逐日核对独立首笔常规时段交易。UTC 时钟均为整数秒。
 
-原生成交价始终用于算名义额和交易成本。因子价格仅在拆股日及以后乘累计的股数比，成交量除以该比，之前的特征输入保持原值。原始 CIZ 发行版中的最终累计调整因子仅用于对账。Price-only 只处理拆股下实际股数，dividend-inclusive 在除息时记应收款并计入权益，在应付时点或之后的首个开盘转入可投现金。应收款在到账前不用于再平衡。保持长期限、现金及费用的原目标方程与终端清仓。模型假定可持有小数份额。 [V2 实现](../../../crsp_engine_v2.py) · [验收](../../../tests/unit/test_crsp_engine_v2.py) · [CIZ 原始表与字段映射](https://www.crsp.org/wp-content/uploads/guides/CRSP_Cross_Reference_Guide_1.0_to_2.0.pdf)
+原生成交价始终用于算名义额和交易成本。因子价格仅在拆股日及以后乘累计的股数比，成交量除以该比，之前的特征输入保持原值。原始 CIZ 发行版中的最终累计调整因子仅用于对账。Price-only 只处理拆股下实际股数，dividend-inclusive 在除息时记应收款并计入权益，在应付时点或之后的首个开盘转入可投现金。应收款在到账前不用于再平衡。保持长期限、现金及费用的原目标方程与终端清仓。模型假定可持有小数份额。 [V2 实现](../../../studies/crsp_engine_v2.py) · [验收](../../../tests/unit/test_crsp_engine_v2.py) · [CIZ 原始表与字段映射](https://www.crsp.org/wp-content/uploads/guides/CRSP_Cross_Reference_Guide_1.0_to_2.0.pdf)
 
 ## 旧资产审查
 

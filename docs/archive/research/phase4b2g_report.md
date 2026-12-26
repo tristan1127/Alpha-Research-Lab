@@ -136,4 +136,4 @@ Selection 的冠军差距随预算扩大，Development 的收益没有相应增�
 - 独立 Dashboard (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 结构化 JSON (private historical artifact; see [research index](../../RESEARCH_INDEX.md))
 - 零样本跨资产图 (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 逐资产重训图 (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 同步时间块区间图 (private historical artifact; see [research index](../../RESEARCH_INDEX.md))
 - 剂量和同预算效率曲线 (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 策略多样性诊断 (private historical artifact; see [research index](../../RESEARCH_INDEX.md))
-- 完整数据 Inventory JSON (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · [研究入口](../../../phase4b2g.py) · [报告生成器](../../../legacy/research/phase4b2g_report.py)
+- 完整数据 Inventory JSON (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · [研究入口](../../../studies/phase4b2g.py) · [报告生成器](../../../legacy/research/phase4b2g_report.py)

@@ -15,7 +15,7 @@ macOS 如已使用 Homebrew，可运行 `brew install python@3.11`。Debian 12 �
 
 ## 安装与启动
 
-下载获准发布的源码，解压后在项目根目录打开终端：
+克隆 [Alpha Research Lab](https://github.com/tristan1127/Alpha-Research-Lab) 或下载并解压源码 ZIP，在项目根目录运行以下命令。
 
 ```sh
 python3.11 --version

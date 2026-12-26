@@ -95,4 +95,4 @@ QQQ 的固定 32 步 seed 42 A/D/C 组合与暴露匹配、经典基准已于 20
 
 - 独立 HTML Dashboard (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 统计 JSON (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 同步区间图 (private historical artifact; see [research index](../../RESEARCH_INDEX.md))
 - CRSP V2 私有审查 JSON (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · Strategy Artifact v1 (private historical artifact; see [research index](../../RESEARCH_INDEX.md)) · 前瞻合成验收 (private historical artifact; see [research index](../../RESEARCH_INDEX.md))
-- [候选复用与 Walk-Forward runner](../../../phase4b2h.py) · [Top-K、稳健和多样性实现](../../../ensemble_research.py) · [统计与 Dashboard 生成器](../../../legacy/research/phase4b2h_report.py)
+- [候选复用与 Walk-Forward runner](../../../studies/phase4b2h.py) · [Top-K、稳健和多样性实现](../../../studies/ensemble_research.py) · [统计与 Dashboard 生成器](../../../legacy/research/phase4b2h_report.py)

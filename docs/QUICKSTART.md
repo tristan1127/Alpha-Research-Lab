@@ -15,7 +15,7 @@ On macOS, `brew install python@3.11` supplies the interpreter if you use Homebre
 
 ## Install and launch
 
-Download the approved source archive or clone the new distribution repository, then open a terminal in its extracted root:
+Clone [Alpha Research Lab](https://github.com/tristan1127/Alpha-Research-Lab) or extract its source ZIP. In the project directory, run
 
 ```sh
 python3.11 --version

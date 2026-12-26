@@ -71,10 +71,11 @@ def test_legacy_commands_can_be_imported_without_provider_sdks(tmp_path, monkeyp
     monkeypatch.delenv("TQSDK_USER", raising=False)
     monkeypatch.delenv("TQSDK_PASSWORD", raising=False)
     commands = (
-        "_test_tqsdk_login", "download_pvc_5m", "fetch_all_domestic_futures",
-        "fetch_rubber_data", "fetch_rubber_full", "legacy.integrations.probe_tqsdk_limits",
-        "legacy.integrations.get_spreads",
-        "run_v1_backtest", "save_metals_best", "verify_data_integrity",
+        "legacy.integrations._test_tqsdk_login", "legacy.integrations.download_pvc_5m",
+        "legacy.integrations.fetch_all_domestic_futures", "legacy.integrations.fetch_rubber_data",
+        "legacy.integrations.fetch_rubber_full", "legacy.integrations.probe_tqsdk_limits",
+        "legacy.integrations.get_spreads", "legacy.integrations.verify_data_integrity",
+        "legacy.backtesting.run_v1_backtest", "legacy.training.save_metals_best",
     )
     for command in commands:
         assert callable(importlib.import_module(command).main)

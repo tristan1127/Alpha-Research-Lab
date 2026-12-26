@@ -75,7 +75,7 @@ def read_json(path):
 class CRSPSource:
     """Thin facade over the existing V2 validation and native/causal separation."""
     def __init__(self, bundle, expected_sha256):
-        from crsp_engine_v2 import load_bundle
+        from studies.crsp_engine_v2 import load_bundle
         self.native, self.causal, self.events = load_bundle(bundle, expected_sha256)
         self.metadata = read_json(Path(bundle) / "bundle.json")
         self.version = expected_sha256

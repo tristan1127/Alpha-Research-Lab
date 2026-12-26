@@ -6,13 +6,13 @@ import pandas as pd
 import pytest
 import torch
 
-import alphagpt_pilot as pilot
+from studies import alphagpt_pilot as pilot
 from backtest_viz.engine import BacktestEngine
-import baseline_research as baseline
-import ensemble_research as ensemble
+from studies import baseline_research as baseline
+from studies import ensemble_research as ensemble
 from model_core.vm import StackVM
 from model_core.vocab import FORMULA_VOCAB
-import phase4b2h as study
+from studies import phase4b2h as study
 from research import write_json
 
 

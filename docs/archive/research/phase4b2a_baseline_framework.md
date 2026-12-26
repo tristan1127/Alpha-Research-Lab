@@ -6,7 +6,7 @@ This branch starts at Phase 4B-1.6 commit `844e01a484e851f30129169539351d49b22bc
 
 ## 1. Architecture and data flow
 
-[`baseline_research.py`](../../../baseline_research.py) generates the local fixture, validates it and freezes a manifest before any candidate is scored. The command accepts no market-data, strategy or checkpoint input. It rejects a destination inside the sealed partition. Each run creates an exclusive directory; the completion receipt is written last. An interrupted run can leave a partial directory without a completion receipt.
+[`baseline_research.py`](../../../studies/baseline_research.py) generates the local fixture, validates it and freezes a manifest before any candidate is scored. The command accepts no market-data, strategy or checkpoint input. It rejects a destination inside the sealed partition. Each run creates an exclusive directory; the completion receipt is written last. An interrupted run can leave a partial directory without a completion receipt.
 
 1. Build a single fixed fold. The Validation signal range starts at bar `floor(.8*T)`. The Training signal range ends before the registered purge, which covers at least the two label-maturity bars. Both stop indices are exclusive. The final two bars carry no eligible forward label.
 2. With default settings the feature normalization is 200 bars and the single-instrument VM normalization is 500 bars. The first scored Training signal is bar 698, after the nominal combined warm-up. The full causal prefix still initializes the indicators and VM. The last Training label endpoint is strictly before the first Validation signal. Compute both Training features and labels from the prefix ending at that label endpoint. Estimate Training annualization from Training opens.
@@ -26,7 +26,7 @@ All rules use deterministic, fixed parameters. Targets are fractions of post-cos
 | 20-bar Momentum | Close[t] > Close[t−20] | Long at weight 1 when true. Otherwise exit or stay in cash. The first 20 signals are cash. |
 | 20-bar mean reversion | Close[t] < mean of Close[t−19] through Close[t] | Long at weight 1 when true. Otherwise exit or stay in cash. The first 19 signals are cash. |
 
-The [four target rules](../../../baseline_research.py#L165) are long/cash. Equality produces cash for both indicators. The symbolic arm uses the repository's thresholded `tanh` position sizing and defaults to long-only. The synthetic CLI can explicitly allow short positions in that arm, which changes the comparison policy and is recorded in the manifest.
+The [four target rules](../../../studies/baseline_research.py#L165) are long/cash. Equality produces cash for both indicators. The symbolic arm uses the repository's thresholded `tanh` position sizing and defaults to long-only. The synthetic CLI can explicitly allow short positions in that arm, which changes the comparison policy and is recorded in the manifest.
 
 ## 3. Random Formula Search and fairness
 
@@ -42,11 +42,11 @@ For a later comparison, preregister both caps and retain all attempt logs, inclu
 
 ## 4. AlphaGPT comparison interface
 
-[`CandidateSource`](../../../baseline_research.py#L73) has `propose()` and `observe(TrainingFeedback)`. Training feedback exposes only attempt number, status and reward. The source can propose based on previous Training feedback or stop early. The evaluator owns the budget, split, scorer, ledger, and Validation selection. The scripted-policy test exercises this interface without a model instance or gradient update.
+[`CandidateSource`](../../../studies/baseline_research.py#L73) has `propose()` and `observe(TrainingFeedback)`. Training feedback exposes only attempt number, status and reward. The source can propose based on previous Training feedback or stop early. The evaluator owns the budget, split, scorer, ledger, and Validation selection. The scripted-policy test exercises this interface without a model instance or gradient update.
 
 AlphaGPT and ablations can later provide proposals and optional per-token entropy diagnostics through the same interface. Use the existing sampler masks and public model outputs. A future adapter must account for every policy/replay proposal and score request before it can participate in B2-B. In particular, the standalone empty-pool benchmark and AlphaGPT's history-dependent correlation adjustment have different contexts. Preregister the permitted Training-only pool and batching policy for matched comparisons, or label the adaptive Training policy as a separate treatment. The current optimizer and architecture retain their behavior.
 
-Record raw entropy in nats, legal token count, and `ln(legal_token_count)` separately. The [diagnostic helper](../../../baseline_research.py#L41) consumes detached logits. The existing differentiable Entropy Floor still has threshold 1.0. The reachable two-token mask has maximum entropy `ln(2) ≈ 0.693`. The uniform random baseline operates at its legal-support maximum at each step. The reported values are diagnostics and do not recalculate the loss.
+Record raw entropy in nats, legal token count, and `ln(legal_token_count)` separately. The [diagnostic helper](../../../studies/baseline_research.py#L41) consumes detached logits. The existing differentiable Entropy Floor still has threshold 1.0. The reachable two-token mask has maximum entropy `ln(2) ≈ 0.693`. The uniform random baseline operates at its legal-support maximum at each step. The reported values are diagnostics and do not recalculate the loss.
 
 ## 5. Manifest and artifact schema
 

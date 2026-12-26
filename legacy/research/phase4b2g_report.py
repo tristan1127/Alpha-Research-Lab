@@ -15,9 +15,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-import phase4b2g as study
-import spy_reward_alignment as shared
-import spy_reward_alignment_report as stats
+from studies import phase4b2g as study
+from studies import spy_reward_alignment as shared
+from studies import spy_reward_alignment_report as stats
 from model_core.vocab import FORMULA_VOCAB
 from research import read_json, sha256, write_json
 

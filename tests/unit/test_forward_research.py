@@ -5,9 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import alphagpt_pilot as pilot
-import baseline_research as baseline
-import forward_research as forward
+from studies import alphagpt_pilot as pilot
+from studies import baseline_research as baseline
+from studies import forward_research as forward
 from model_core.vm import StackVM
 from research import code_version, sha256, write_json
 

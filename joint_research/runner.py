@@ -22,7 +22,7 @@ import pandas as pd
 import pyarrow
 import torch
 
-from baseline_research import RandomFormulaSource
+from studies.baseline_research import RandomFormulaSource
 from data_pipeline.sources.common import digest, encoded, fingerprint, private_dir, read_json, save_json
 from data_pipeline.sources.datasets import checked_manifest, verify_id
 from model_core.alphagpt import AlphaGPT, LoopedTransformer, MTPHead, RMSNorm
@@ -53,7 +53,7 @@ def source_hash():
     files = list((ROOT / "joint_research").glob("*.py"))
     files += list((ROOT / "model_core").glob("*.py"))
     files += list((ROOT / "data_pipeline/sources").glob("*.py"))
-    files += [ROOT / "baseline_research.py", ROOT / "crsp_panel.py"]
+    files += [ROOT / "studies/baseline_research.py", ROOT / "studies/crsp_panel.py"]
     return fingerprint({str(p.relative_to(ROOT)): digest(p) for p in sorted(files)})
 
 

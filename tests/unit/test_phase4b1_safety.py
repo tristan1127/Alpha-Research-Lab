@@ -107,7 +107,7 @@ def test_current_version_rejects_invalid_token_ids(tmp_path, tokens):
 
 @pytest.mark.parametrize("mode", ["explicit", "single", "default"])
 def test_cli_rejects_legacy_before_data_loading(tmp_path, monkeypatch, mode, capsys):
-    import run_backtest
+    from tools import run_backtest
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(Config, "SYMBOLS", ["EXAMPLE"])
@@ -236,7 +236,7 @@ def test_development_role_and_path_are_validated_before_hashing(tmp_path, monkey
 
 
 def test_pruning_scores_and_correlation_are_invariant_to_future_ohlcv(tmp_path, monkeypatch):
-    import prune_features as pruning
+    from tools import prune_features as pruning
     from research import PROTOCOL, sha256
 
     n = 400

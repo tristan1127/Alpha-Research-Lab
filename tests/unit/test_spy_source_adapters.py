@@ -5,8 +5,8 @@ from datetime import datetime, time
 import pandas as pd
 import pytest
 
-import spy_development as spy
-import spy_preflight as gate
+from studies import spy_development as spy
+from studies import spy_preflight as gate
 
 
 def fixture(source, tier, window, *, parquet=False):

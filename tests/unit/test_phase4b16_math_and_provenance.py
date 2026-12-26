@@ -98,7 +98,7 @@ def test_strategy_and_checkpoint_refuse_unverifiable_numeric_versions(tmp_path, 
 
 def test_current_checkpoint_and_strategy_writers_record_all_versions(tmp_path, monkeypatch):
     import model_core.engine as engine_module
-    from train_file import _save_strategy
+    from tools.train_file import _save_strategy
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(engine_module, "_CHECKPOINT_DIR", tmp_path)

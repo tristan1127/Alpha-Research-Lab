@@ -23,7 +23,7 @@ Massive's public Custom Bars documentation lists two, five, and ten years of his
 
 ## Read-only intake gate
 
-The [preflight loader](../../../spy_preflight.py) accepts a local bundle and the custodian's independently supplied SHA-256 of `bundle.json`. The bundle contains only pre-seal records. Supply provider, ticker, exchange, frequency, adjustment mode, and the inclusive start and exclusive end in the manifest. The schema is `spy_development_bundle_v1`, provider `Massive Stocks Custom Bars`, ticker `SPY`, exchange `ARCX`, frequency `D1`, `adjusted=false`, `start=2004-01-01`, and `end_exclusive=2024-01-01`.
+The [preflight loader](../../../studies/spy_preflight.py) accepts a local bundle and the custodian's independently supplied SHA-256 of `bundle.json`. The bundle contains only pre-seal records. Supply provider, ticker, exchange, frequency, adjustment mode, and the inclusive start and exclusive end in the manifest. The schema is `spy_development_bundle_v1`, provider `Massive Stocks Custom Bars`, ticker `SPY`, exchange `ARCX`, frequency `D1`, `adjusted=false`, `start=2004-01-01`, and `end_exclusive=2024-01-01`.
 
 The manifest's `files` map binds these four evidence files to their SHA-256 values.
 
@@ -50,7 +50,7 @@ Stops are exclusive. The label matures at Open[t+2]. The execution timestamp is 
 
 ## Registered execution and accounting
 
-The [study runner](../../../spy_development.py) gates initialization on preflight. It persists the data digests, splits, versions, seed/time limits, model configuration and economics before scoring. The two searches share the fixed-empty Training correlation policy, the B1.6 objective, Entropy Floor 1.0 and the existing long-only cash/units ledger. The capped worker is offline and single-process with one Torch intra-op thread.
+The [study runner](../../../studies/spy_development.py) gates initialization on preflight. It persists the data digests, splits, versions, seed/time limits, model configuration and economics before scoring. The two searches share the fixed-empty Training correlation policy, the B1.6 objective, Entropy Floor 1.0 and the existing long-only cash/units ledger. The capped worker is offline and single-process with one Torch intra-op thread.
 
 - Seeds 42–51 each have at most 256 attempts and 256 unique Training scoring calls per arm. AlphaGPT has at most eight AdamW steps and 32 slots per batch (24 fresh and eight replay). This permits at most 192 new scores. Cached replay consumes attempts and likelihood evaluations with zero new scoring calls.
 - At the common unique prefix, the first K distinct scoring calls of each arm are eligible, with K the lesser attained count. Failed scoring calls consume their place. Both champions are ranked within that prefix. The fixed-attempt comparison ranks from all registered attempts. Every Selection Validation result is selection-biased. All seed selections are written and hashed before Development Evaluation features are built.

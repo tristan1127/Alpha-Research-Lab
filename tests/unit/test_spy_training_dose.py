@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 import torch
 
-import alphagpt_pilot as pilot
-import baseline_research as baseline
-import spy_preflight as gate
-import spy_training_dose as dose
+from studies import alphagpt_pilot as pilot
+from studies import baseline_research as baseline
+from studies import spy_preflight as gate
+from studies import spy_training_dose as dose
 from model_core.vm import StackVM
 from research import read_json, sha256
 

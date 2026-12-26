@@ -26,7 +26,7 @@ All evaluation accounts start from cash and liquidate at the last role open. All
 
 ## AlphaGPT adapter and preregistered budget
 
-[AlphaGPTCandidateSource](../../../alphagpt_pilot.py) implements B2-A's `CandidateSource` contract. It uses the installed AlphaGPT transformer, constrained sampler, and the shared [REINFORCE update](../../../model_core/engine.py). The update retains the reward EMA and warm-up, fresh and replay policy loss, replay weight and decay, adaptive entropy bonus, differentiable Entropy Floor, AdamW, gradient clipping, and default LoRD. The PRNG starts at 42 for the model and replay, with a separate Random Formula Search PRNG also initialized at 42. Random Search draws uniformly from each legal token mask. Both generate eight-token formulas with the same installed token order.
+[AlphaGPTCandidateSource](../../../studies/alphagpt_pilot.py) implements B2-A's `CandidateSource` contract. It uses the installed AlphaGPT transformer, constrained sampler, and the shared [REINFORCE update](../../../model_core/engine.py). The update retains the reward EMA and warm-up, fresh and replay policy loss, replay weight and decay, adaptive entropy bonus, differentiable Entropy Floor, AdamW, gradient clipping, and default LoRD. The PRNG starts at 42 for the model and replay, with a separate Random Formula Search PRNG also initialized at 42. Random Search draws uniformly from each legal token mask. Both generate eight-token formulas with the same installed token order.
 
 | Resource or event | Preregistered rule |
 | --- | --- |

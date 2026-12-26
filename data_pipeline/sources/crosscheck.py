@@ -13,7 +13,7 @@ def _distribution(values):
 
 
 def crosscheck(source, archive, output, *, start="2006-03-08", end="2023-12-31"):
-    from crsp_panel import archive_rows, ARCHIVE_SHA
+    from studies.crsp_panel import archive_rows, ARCHIVE_SHA
     bounds(start, end)
     # This existing loader accepts only the already-certified pre-2024 export.
     crsp = archive_rows(archive)

@@ -116,7 +116,7 @@ class TrainingManager:
             cmd = [
                 sys.executable,
                 "-u",
-                str(PROJECT_ROOT / "train_file.py"),
+                str(PROJECT_ROOT / "tools/train_file.py"),
                 "--data-file",
                 str(Path(data_file).resolve()),
                 "--steps", str(steps), "--batch-size", str(batch),

@@ -81,7 +81,7 @@ def test_hand_calculated_risk_ratios():
 
 
 def test_initial_fee_is_part_of_first_holding_interval():
-    from run_backtest import calc_sharpe, calc_sortino, calc_rolling_sharpe
+    from tools.run_backtest import calc_sharpe, calc_sortino, calc_rolling_sharpe
     events = np.array([-.01, .1, -.2, .05])
     times = np.linspace(0, 365.25 * 86400, 4)
     intervals = np.array([.089, -.2, .05])  # .99 * 1.10 - 1 at the first exit open
@@ -131,7 +131,7 @@ def test_neutral_band_matches_training():
 
 
 def test_baselines_and_json_are_account_equity(tmp_path):
-    from run_backtest import export_equity_json
+    from tools.run_backtest import export_equity_json
     p = torch.arange(100, 130, dtype=torch.float64).unsqueeze(0)
     raw = {key: p for key in ("open", "high", "low", "close", "volume")}
     raw["time"] = (torch.arange(30) * 86400 + 1704067200).unsqueeze(0)

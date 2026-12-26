@@ -14,12 +14,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-import ensemble_research as ensemble
-import phase4b2g as prior
+from studies import ensemble_research as ensemble
+from studies import phase4b2g as prior
 from legacy.research.phase4b2g_report import fmt_ci
-import phase4b2h as study
+from studies import phase4b2h as study
 from research import read_json, sha256, write_json
-from spy_reward_alignment_report import EXPOSURE, METRICS, mean_metrics, table
+from studies.spy_reward_alignment_report import EXPOSURE, METRICS, mean_metrics, table
 
 RATE = str(ensemble.RATE)
 ENDPOINTS = ("annual_log", "sharpe_252", "drawdown")

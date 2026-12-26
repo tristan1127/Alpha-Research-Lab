@@ -31,7 +31,7 @@ def sha256(path):
 
 
 def code_version():
-    files = [ROOT / name for name in ("research.py", "run_backtest.py", "config.py", "strategy_manager/signal.py")]
+    files = [ROOT / name for name in ("research.py", "tools/run_backtest.py", "config.py", "strategy_manager/signal.py")]
     for folder in ("model_core", "data_pipeline", "backtest_viz"):
         files.extend((ROOT / folder).glob("*.py"))
     digest = hashlib.sha256()
@@ -257,7 +257,7 @@ def account_report(output, frame, start_bar, role, manifest, strategy, receipt):
     from model_core.backtest import estimate_periods_per_year
     from model_core.vocab import artifact_versions
     from backtest_viz.engine import BacktestEngine
-    from run_backtest import export_equity_json, plot_equity_curves
+    from tools.run_backtest import export_equity_json, plot_equity_curves
     features = MT5FeatureEngineer.compute_features({k: v.float() if k != "time" else v for k, v in raw.items()})
     ppy = estimate_periods_per_year(raw["time"][:, start_bar:])
     engine = BacktestEngine(strategy["formula"], manifest["costs"]["decimal_rate"], ppy)

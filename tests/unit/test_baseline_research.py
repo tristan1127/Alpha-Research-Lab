@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import torch
 
-import baseline_research as baseline
+from studies import baseline_research as baseline
 from backtest_viz.engine import BacktestEngine
 from data_pipeline.data_manager import MT5DataManager
 from data_pipeline.validation import DEFAULT_HOLDOUT_START, utc_timestamp
@@ -229,7 +229,14 @@ def test_training_only_path_matches_existing_fixed_fold_reward_and_prefix():
     latest_mature = fold["train_end"] + 2
     prefix = {key: value[:, :latest_mature] for key, value in raw.items()}
     sliced = baseline._features(prefix)
-    torch.testing.assert_close(sliced, full_features[:, :, :latest_mature], rtol=0, atol=0)
+    expected = full_features[:, :, :latest_mature]
+    # Different tensor lengths can change float32 reduction rounding on x86.
+    torch.testing.assert_close(sliced, expected, rtol=0, atol=4 * torch.finfo(sliced.dtype).eps)
+    # With identical shapes, changing future data must leave every prefix bit intact.
+    changed = {key: value.clone() for key, value in raw.items()}
+    for value in changed.values():
+        value[:, latest_mature:] = value[:, latest_mature:].flip(1)
+    torch.testing.assert_close(baseline._features(changed)[:, :, :latest_mature], expected, rtol=0, atol=0)
     full_targets = MT5DataManager._compute_target_ret(raw["open"])
     train_targets = MT5DataManager._compute_target_ret(prefix["open"])
     bounds = {key: fold[key] for key in ("train_start", "train_end")}

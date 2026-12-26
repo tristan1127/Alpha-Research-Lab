@@ -121,7 +121,7 @@ class BacktestManager:
             cmd = [
                 sys.executable,
                 "-u",
-                "run_backtest.py",
+                "tools/run_backtest.py",
                 "--strategy-file",
                 strategy_file,
                 "--commission",

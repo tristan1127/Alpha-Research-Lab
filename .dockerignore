@@ -30,3 +30,8 @@
 !start.sh
 !tools/
 !tools/distribution_smoke.py
+!tools/train_file.py
+!tools/run_backtest.py
+!tools/prune_features.py
+!studies/
+!studies/*.py

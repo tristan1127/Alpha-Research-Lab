@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 import torch
 
-import alphagpt_pilot as pilot
-import baseline_research as baseline
-import spy_reward_alignment as alignment
+from studies import alphagpt_pilot as pilot
+from studies import baseline_research as baseline
+from studies import spy_reward_alignment as alignment
 from backtest_viz.engine import BacktestEngine
 from backtest_viz.metrics import cost_rate_from_percent
 from model_core.vm import StackVM
